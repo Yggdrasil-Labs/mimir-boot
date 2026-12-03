@@ -8,12 +8,12 @@
 |---|---|---|
 | `mimir.boot.tracing.enabled` | boolean，false | 启用 Mimir 链路接入 |
 | `mimir.boot.tracing.export.enabled` | boolean，false | 安装 Mimir OTLP 导出路径 |
-| `mimir.boot.tracing.export.endpoint` | 字符串，无默认，启用导出后解析为 URI | 启用导出时必填，绝对 HTTP(S) traces 接收 URL，含主机和非空请求路径，如 `http://collector:4318/v1/traces`；原样发送，不拼路径。拒绝用户信息、查询和 fragment |
+| `mimir.boot.tracing.export.endpoint` | 字符串，无默认，启用导出后解析为 URI | 启用导出时必填，绝对 HTTP(S) traces 接收 URL，含主机和非空请求路径，如 `http://collector:4318/v1/traces`；传给 SDK 时协议名统一为小写，保留原始路径及百分号编码。省略端口时使用协议默认端口，显式端口范围为 1–65535。拒绝用户信息、查询和 fragment |
 | `management.tracing.sampling.probability` | 比例，沿用 Boot 3.3.13 默认 0.1 | 闭区间 [0,1]；仅根请求使用。有效远端父标记优先 |
 
-应用从 Mimir BOM 引入 `io.github.yggdrasil-labs:mimir-boot-starter-tracing`。启用导出另加 `io.opentelemetry:opentelemetry-exporter-otlp`。上述开关在启动时读取。开关组合由始终可加载的配置先验证，再按模块/类存在与否装配实现；缺 exporter 时也能报出修复坐标。错误含配置键、开关值或冲突 Bean 名；地址错误不回显原串。启动日志分别给出追踪启用、导出启用及所有权，发送失败另记限频摘要。无启动连通性探测。
+应用从 Mimir BOM 引入 `io.github.yggdrasil-labs:mimir-boot-starter-tracing`。启用 OTLP/HTTP 导出另加 `io.opentelemetry:opentelemetry-exporter-otlp`。使用其默认 OkHttp 传输时，Maven 消费者还须显式声明 `com.squareup.okhttp3:okhttp-jvm`，两个依赖的版本均由 BOM 管理。上述开关在启动时读取。开关组合由始终可加载的配置先验证，再按模块/类存在与否装配实现；缺 exporter 时也能报出修复坐标。错误含配置键、开关值或冲突 Bean 名；地址错误不回显原串。启动日志分别给出追踪启用、导出启用及所有权，发送失败另记限频摘要。无启动连通性探测。
 
-导出关闭时跳过 endpoint 解析。开启时读取字符串，在创建 exporter 前解析并校验 URI。对绑定、解析、校验及 SDK 构造阶段中涉及地址的失败，向启动诊断只传配置键、错误类别和合法格式提示。丢弃携带原值的异常消息、cause 或 suppressed 异常；属性对象的日志表示也须隐去地址。避免直接绑定 URI 触发 Boot 在绑定失败报告中输出原值。
+两个开关通过 `@ConfigurationProperties` 绑定。导出开启后才通过 Spring Boot Binder 读取 endpoint 并解析占位符，在创建 exporter 前校验 URI。对绑定、解析、校验及 SDK 构造阶段中涉及地址的失败，向启动诊断只传配置键、错误类别和合法格式提示。丢弃携带原值的异常消息、cause 或 suppressed 异常；属性对象的日志表示也须隐去地址。避免直接绑定 URI 触发 Boot 在绑定失败报告中输出原值。
 
 ### 管线选择
 

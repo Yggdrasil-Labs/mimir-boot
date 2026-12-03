@@ -448,6 +448,11 @@
                 <artifactId>mimir-boot-starter-feign</artifactId>
                 <version>${revision}</version>
             </dependency>
+            <dependency>
+                <groupId>io.github.yggdrasil-labs</groupId>
+                <artifactId>mimir-boot-starter-tracing</artifactId>
+                <version>${revision}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 

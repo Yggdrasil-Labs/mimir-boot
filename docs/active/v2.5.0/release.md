@@ -1,10 +1,10 @@
 ---
 version: v2.5.0
 status: in-progress
-branch: develop
+branch: feature/mimir_boot_2.5.0
 created: 2026-11-28
 released: null
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # v2.5.0 版本记录
@@ -13,7 +13,7 @@ updated: 2026-12-01
 
 本版以标准调用链闭环为主线，规划独立 Tracing Starter，显式启用 Micrometer/OpenTelemetry 接入，覆盖 Web、Feign/Dubbo、异步上下文及日志关联，OTLP 导出独立启用。讨论依据见[版本级 Brainstorm](./brainstorm.md)，正式行为契约见[需求规格](./distributed-tracing/spec.md)。
 
-当前阶段：[架构 RFC](../../design-docs/arch-distributed-tracing.md)、[详细设计](./distributed-tracing/design.md)与[实施计划](./distributed-tracing/plan.md)已形成，RFC 待批准，功能尚未实施。v2.5.0 为规划目标，开发制品版本以[根 POM](../../../pom.xml)为准。
+当前阶段：已按实施计划启动 T1，接入 Tracing Starter 制品和启动配置校验，开启导出时构造 HTTP exporter 并在上下文关闭时释放。管线选择、批处理发送与协议接入待实施和验证。v2.5.0 为规划目标，开发制品版本以[根 POM](../../../pom.xml)为准。相关文档见[架构 RFC](../../design-docs/arch-distributed-tracing.md)、[详细设计](./distributed-tracing/design.md)与[实施计划](./distributed-tracing/plan.md)。
 
 ## 待办事项
 
@@ -62,7 +62,7 @@ updated: 2026-12-01
 
 ## 最终验证摘要
 
-当前仅有规划文档，尚无功能实现验证结果；文档检查不代表追踪链路或导出能力已验证。
+当前处于 T1 实施阶段，追踪需求的最终验收待执行。
 
 | 交付项 | 状态 | 验证命令及结果 | 遗留风险 | 风险接受 |
 |---|---|---|---|---|

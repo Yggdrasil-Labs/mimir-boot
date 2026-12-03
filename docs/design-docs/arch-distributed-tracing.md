@@ -46,4 +46,4 @@ flowchart LR
 
 本提案新增一个 Maven 制品，并为 Web、Log 和 RPC 引入可选协作接口。已有公开 Bridge、旧头和默认装配须接受回归验证。关闭两个 Mimir 开关可退回旧路径。只需停止 Mimir 发送时单独关闭导出。未引入数据迁移或跨服务同时升级要求；标准父子链路只覆盖参与 W3C 传播的服务。
 
-截至 2026-12-01，产品行为已确认，本架构提案待批准，尚无候选制品、协议或运行期验证。详细设计及实施顺序分别见[接入设计](../active/v2.5.0/distributed-tracing/design.md)和[实施计划](../active/v2.5.0/distributed-tracing/plan.md)。
+2026-12-03，维护者要求创建 feature 分支并开始实施 v2.5.0，据此按本提案启动 T1。候选制品、协议与运行期的完整验证待执行。实施依据见[接入设计](../active/v2.5.0/distributed-tracing/design.md)和[实施计划](../active/v2.5.0/distributed-tracing/plan.md)。

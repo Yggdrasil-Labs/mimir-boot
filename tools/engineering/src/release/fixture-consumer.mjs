@@ -11,6 +11,7 @@ export const starterArtifacts = [
     'mimir-boot-starter-nacos',
     'mimir-boot-starter-mybatis',
     'mimir-boot-starter-mybatis-processor',
+    'mimir-boot-starter-tracing',
     'mimir-boot-starter-test',
 ];
 
