@@ -1,0 +1,2 @@
+rpcDubboTracing=com.yggdrasil.labs.rpc.dubbo.filter.RpcDubboClusterFilter
+mimirObservationSender=com.yggdrasil.labs.rpc.dubbo.tracing.DubboObservationClusterFilter

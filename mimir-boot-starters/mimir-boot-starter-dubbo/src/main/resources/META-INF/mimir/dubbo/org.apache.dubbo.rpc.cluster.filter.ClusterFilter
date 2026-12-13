@@ -1,0 +1,1 @@
+observationsender=com.yggdrasil.labs.rpc.dubbo.tracing.DubboObservationSender

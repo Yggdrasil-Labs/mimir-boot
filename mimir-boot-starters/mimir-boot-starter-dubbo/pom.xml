@@ -85,6 +85,26 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- 仅在应用已有观测 API 时桥接 Dubbo 与 Spring 的同一注册表。 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-observation</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- 通过真实 SDK 核对协议 SPI 的父子关系，不引入运行期追踪依赖。 -->
+        <dependency>
+            <groupId>io.github.yggdrasil-labs</groupId>
+            <artifactId>mimir-boot-starter-tracing</artifactId>
+            <version>${revision}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <!-- 测试依赖 -->
         <dependency>
             <groupId>io.github.yggdrasil-labs</groupId>
