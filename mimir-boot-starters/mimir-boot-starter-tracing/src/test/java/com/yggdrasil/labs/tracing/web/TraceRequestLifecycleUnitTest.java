@@ -22,6 +22,24 @@ import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 class TraceRequestLifecycleUnitTest {
 
     @Test
+    void completedLifecycleDoesNotRetainContextFromLateDispatch() {
+        var request = new MockHttpServletRequest("GET", "/orders/1");
+        var response = new MockHttpServletResponse();
+        var context = new ServerRequestObservationContext(request, response);
+        var lifecycle = new TraceRequestLifecycle(Observation.NOOP, context, "req-late");
+        lifecycle.traceContext(Context.root());
+
+        lifecycle.finish(request, response);
+        lifecycle.traceContext(Context.root());
+        lifecycle.error(new IllegalStateException("late error"));
+        lifecycle.finish(request, response);
+
+        assertThat(lifecycle.observation()).isNull();
+        assertThat(lifecycle.traceContext()).isNull();
+        assertThat(context.getError()).isNull();
+    }
+
+    @Test
     void completionActionFailureStillStopsObservationAndRunsRemainingActions() {
         var data = InMemorySpanExporter.create();
         try (var provider =

@@ -3,10 +3,12 @@ package com.yggdrasil.labs.rpc.feign.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.Ordered;
@@ -21,9 +23,46 @@ import com.yggdrasil.labs.rpc.feign.config.FeignProperties;
 import feign.Capability;
 import feign.Client;
 import feign.Feign;
+import feign.Request;
 import feign.RequestLine;
+import feign.Response;
 
 class RpcFeignCapabilityTest {
+
+    @Test
+    void initializingTracingStrategyPreservesExplicitAndFirstInitializedStrategies()
+            throws IOException {
+        RpcFeignTracingTest.RecordingStrategy explicit =
+                new RpcFeignTracingTest.RecordingStrategy();
+        RpcFeignTracingTest.RecordingStrategy fallback =
+                new RpcFeignTracingTest.RecordingStrategy();
+        assertInitializedStrategy(explicit, fallback, explicit);
+        assertInitializedStrategy(null, fallback, fallback);
+    }
+
+    private static void assertInitializedStrategy(
+            RpcFeignTracingTest.RecordingStrategy initial,
+            RpcFeignTracingTest.RecordingStrategy fallback,
+            RpcFeignTracingTest.RecordingStrategy expected)
+            throws IOException {
+        RpcFeignCapability capability =
+                new RpcFeignCapability(
+                        new RpcHookChain(List.of()),
+                        context -> Map.of(),
+                        new FeignProperties(),
+                        initial);
+        capability.initializeTracingStrategy(fallback);
+        capability.initializeTracingStrategy(new RpcFeignTracingTest.RecordingStrategy());
+        Client transport =
+                (request, options) ->
+                        Response.builder().request(request).status(204).headers(Map.of()).build();
+        Client enriched = capability.enrich(transport);
+        enriched.execute(
+                Request.create(
+                        Request.HttpMethod.GET, "http://example.test", Map.of(), null, null, null),
+                new Request.Options());
+        assertThat(expected.started).isEqualTo(1);
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

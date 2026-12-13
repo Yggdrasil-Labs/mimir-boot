@@ -98,6 +98,25 @@ class RpcFeignObservationCapabilityTest {
     }
 
     @Test
+    void tracingAwareMeterSubclassRetainsOnlyItsMeterDelegate() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        ObservationRegistry original = ObservationRegistry.create();
+        original.observationConfig()
+                .observationHandler(
+                        new TracingAwareMeterObservationHandler<>(
+                                new DefaultMeterObservationHandler(meters), Tracer.NOOP) {
+                            @Override
+                            public void onStop(Observation.Context context) {
+                                throw new AssertionError("指标视图不应调用追踪包装器");
+                            }
+                        });
+
+        Observation.start("subclass.feign", new RpcFeignMetricsRegistry(original)).stop();
+
+        assertThat(meters.get("subclass.feign").timer().count()).isEqualTo(1);
+    }
+
+    @Test
     void asyncClientEnrichPreservesNativeTracingHandler() {
         AtomicInteger tracingStarts = new AtomicInteger();
         ObservationRegistry registry = ObservationRegistry.create();

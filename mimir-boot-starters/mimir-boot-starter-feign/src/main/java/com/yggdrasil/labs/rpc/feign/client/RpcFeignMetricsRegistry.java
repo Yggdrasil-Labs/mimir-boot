@@ -72,9 +72,13 @@ final class RpcFeignMetricsRegistry implements ObservationRegistry {
         if (handler == null) {
             return null;
         }
-        if (isTracingAwareMeterHandler(handler.getClass())) {
+        Class<?> meterType =
+                RpcFeignOptionalTypes.resolve(
+                        "io.micrometer.tracing.handler.TracingAwareMeterObservationHandler",
+                        handler.getClass());
+        if (meterType != null && meterType.isInstance(handler)) {
             // 该包装器在终态要求原生 TracingContext；指标视图只复用其原指标处理器。
-            return withoutTracing(meterDelegate(handler));
+            return withoutTracing(meterDelegate(handler, meterType));
         }
         if (isTracingType(handler.getClass())) {
             return null;
@@ -108,50 +112,27 @@ final class RpcFeignMetricsRegistry implements ObservationRegistry {
         throw new IllegalStateException("Mimir Feign 追踪无法隔离自定义复合 ObservationHandler，请显式接入指标观察");
     }
 
-    private static boolean isTracingAwareMeterHandler(Class<?> type) {
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            if (current.getName()
-                    .equals("io.micrometer.tracing.handler.TracingAwareMeterObservationHandler")) {
-                return true;
-            }
+    private static ObservationHandler<?> meterDelegate(
+            ObservationHandler<?> handler, Class<?> meterType) {
+        try {
+            Field field = meterType.getDeclaredField("delegate");
+            field.setAccessible(true);
+            return (ObservationHandler<?>) field.get(handler);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            throw new IllegalStateException(
+                    "Mimir Feign 无法复用原生指标处理器；支持基线为 Micrometer Tracing 1.3.13", error);
         }
-        return false;
-    }
-
-    private static ObservationHandler<?> meterDelegate(ObservationHandler<?> handler) {
-        for (Class<?> current = handler.getClass();
-                current != null;
-                current = current.getSuperclass()) {
-            if (current.getName()
-                    .equals("io.micrometer.tracing.handler.TracingAwareMeterObservationHandler")) {
-                try {
-                    Field field = current.getDeclaredField("delegate");
-                    field.setAccessible(true);
-                    return (ObservationHandler<?>) field.get(handler);
-                } catch (ReflectiveOperationException | RuntimeException error) {
-                    throw new IllegalStateException(
-                            "Mimir Feign 无法复用原生指标处理器；支持基线为 Micrometer Tracing 1.3.13", error);
-                }
-            }
-        }
-        return null;
     }
 
     private static boolean isTracingType(Class<?> type) {
-        if (type == null) {
-            return false;
-        }
-        if (type.getName().equals("io.micrometer.tracing.handler.TracingObservationHandler")
-                || type.getName()
-                        .equals("com.yggdrasil.labs.tracing.tracing.TraceObservationHandler")) {
-            return true;
-        }
-        for (Class<?> contract : type.getInterfaces()) {
-            if (isTracingType(contract)) {
-                return true;
-            }
-        }
-        return isTracingType(type.getSuperclass());
+        Class<?> micrometer =
+                RpcFeignOptionalTypes.resolve(
+                        "io.micrometer.tracing.handler.TracingObservationHandler", type);
+        Class<?> mimir =
+                RpcFeignOptionalTypes.resolve(
+                        "com.yggdrasil.labs.tracing.tracing.TraceObservationHandler", type);
+        return (micrometer != null && micrometer.isAssignableFrom(type))
+                || (mimir != null && mimir.isAssignableFrom(type));
     }
 
     @SuppressWarnings("unchecked")

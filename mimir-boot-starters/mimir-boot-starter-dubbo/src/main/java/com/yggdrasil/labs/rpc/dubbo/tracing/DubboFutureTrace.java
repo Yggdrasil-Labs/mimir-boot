@@ -2,6 +2,7 @@ package com.yggdrasil.labs.rpc.dubbo.tracing;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** 在同一引用代理调用的入口和集群 Filter 间配对；嵌套调用使用独立槽位并按目标服务、方法名与参数类型签名匹配。 */
 public final class DubboFutureTrace implements AutoCloseable {
@@ -12,7 +13,7 @@ public final class DubboFutureTrace implements AutoCloseable {
     private final String methodName;
     private final Class<?>[] parameterTypes;
     private final boolean claimable;
-    private volatile DubboTraceCall call;
+    private final AtomicReference<DubboTraceCall> call = new AtomicReference<>();
 
     private DubboFutureTrace(
             String serviceName, String methodName, Class<?>[] parameterTypes, boolean claimable) {
@@ -46,12 +47,10 @@ public final class DubboFutureTrace implements AutoCloseable {
         DubboFutureTrace slot = CURRENT.get();
         if (slot == null
                 || !slot.claimable
-                || slot.call != null
                 || !slot.matches(serviceName, methodName, parameterTypes)) {
             return false;
         }
-        slot.call = call;
-        return true;
+        return slot.call.compareAndSet(null, call);
     }
 
     private boolean matches(
@@ -70,9 +69,10 @@ public final class DubboFutureTrace implements AutoCloseable {
     /** 在业务 Future 实际完成的线程提交终态并恢复原线程作用域。 */
     @SuppressWarnings("PMD.UnusedLocalVariable")
     public void finish(Throwable error) {
-        if (call != null) {
-            try (var scope = call.openScope()) {
-                call.finish(error);
+        DubboTraceCall claimed = call.get();
+        if (claimed != null) {
+            try (var scope = claimed.openScope()) {
+                claimed.finish(error);
             }
         }
     }

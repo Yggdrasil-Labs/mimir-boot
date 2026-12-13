@@ -1,5 +1,7 @@
 package com.yggdrasil.labs.rpc.dubbo.config;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import org.apache.dubbo.config.ReferenceConfig;
 import org.apache.dubbo.config.ServiceConfig;
 import org.apache.dubbo.config.spring.ReferenceBean;
@@ -35,7 +37,8 @@ import com.yggdrasil.labs.rpc.dubbo.support.RpcDubboSupportHolder;
 public class DubboAutoConfiguration implements DisposableBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DubboAutoConfiguration.class);
-    private volatile RpcDubboSupportHolder.Snapshot publishedSnapshot;
+    private final AtomicReference<RpcDubboSupportHolder.Snapshot> publishedSnapshot =
+            new AtomicReference<>();
 
     /** 在 RPC 核心组件就绪后发布 Dubbo 过滤器使用的依赖。 */
     @Bean
@@ -58,12 +61,12 @@ public class DubboAutoConfiguration implements DisposableBean {
         boolean tracingEnabled =
                 Boolean.TRUE.equals(
                         environment.getProperty("mimir.boot.tracing.enabled", Boolean.class));
-        this.publishedSnapshot =
+        this.publishedSnapshot.set(
                 RpcDubboSupportHolder.publish(
                         hookChain,
                         tracerBridge,
                         properties,
-                        tracingEnabled ? tracingStrategy.getIfUnique() : null);
+                        tracingEnabled ? tracingStrategy.getIfUnique() : null));
         return RpcDubboSupportHolder.getInstance();
     }
 
@@ -88,13 +91,13 @@ public class DubboAutoConfiguration implements DisposableBean {
     /** 保留直接调用自动配置工厂方法的兼容入口。 */
     public RpcDubboSupportHolder rpcDubboSupportHolder(
             DubboProperties properties, RpcHookChain hookChain, RpcTracerBridge tracerBridge) {
-        this.publishedSnapshot =
-                RpcDubboSupportHolder.publish(hookChain, tracerBridge, properties, null);
+        this.publishedSnapshot.set(
+                RpcDubboSupportHolder.publish(hookChain, tracerBridge, properties, null));
         return RpcDubboSupportHolder.getInstance();
     }
 
     @Override
     public void destroy() {
-        RpcDubboSupportHolder.clear(this.publishedSnapshot);
+        RpcDubboSupportHolder.clear(this.publishedSnapshot.getAndSet(null));
     }
 }

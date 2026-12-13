@@ -225,7 +225,7 @@ public class RpcFeignClient implements Client {
         if (transport instanceof RpcFeignSendingClient) {
             return transport.execute(injectContext(request, context), options);
         }
-        if (transport.getClass().getName().equals("feign.okhttp.OkHttpClient")) {
+        if (RpcFeignOptionalTypes.isOkHttpClient(transport)) {
             return okHttpCache
                     .resolve(transport, activeStrategy)
                     .execute(injectContext(request, context), options);

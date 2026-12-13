@@ -366,6 +366,68 @@ class RpcDubboTracingTest {
         assertThat(strategy.active.get()).isNull();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"success", "failure", "cancel"})
+    void businessFutureTerminatesOnWorkerAfterCallerScopeCloses(String outcome) throws Exception {
+        RecordingStrategy strategy = new RecordingStrategy();
+        install(strategy);
+        Call callerPrevious = new Call(strategy);
+        strategy.active.set(callerPrevious);
+        Invoker<AsyncService> cluster = mock(Invoker.class);
+        when(cluster.getUrl())
+                .thenReturn(URL.valueOf("dubbo://localhost:20880/test?side=consumer"));
+        when(cluster.getInterface()).thenReturn(AsyncService.class);
+        RpcInvocation invocation = new RpcInvocation();
+        invocation.setMethodName("call");
+        CompletableFuture<AppResponse> response = new CompletableFuture<>();
+        when(cluster.invoke(invocation)).thenReturn(new AsyncRpcResult(response, invocation));
+        CompletableFuture<String> business = new CompletableFuture<>();
+        AsyncService target =
+                () -> {
+                    invokeCluster(cluster, invocation);
+                    return business;
+                };
+        ProxyFactory factory = mock(ProxyFactory.class);
+        when(factory.getProxy(cluster)).thenReturn(target);
+        AsyncService proxy = new RpcDubboProxyFactory(factory).getProxy(cluster);
+        assertThat(proxy.call()).isSameAs(business);
+        assertThat(strategy.active.get()).isSameAs(callerPrevious);
+        Call client = strategy.clients.get(0);
+        assertThat(client.results).isEmpty();
+
+        IllegalStateException failure = new IllegalStateException("business-error");
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            worker.submit(
+                            () -> {
+                                Call workerPrevious = new Call(strategy);
+                                strategy.active.set(workerPrevious);
+                                switch (outcome) {
+                                    case "success" -> business.complete("ok");
+                                    case "failure" -> business.completeExceptionally(failure);
+                                    case "cancel" -> assertThat(business.cancel(false)).isTrue();
+                                    default -> throw new IllegalArgumentException(outcome);
+                                }
+                                assertThat(strategy.active.get()).isSameAs(workerPrevious);
+                            })
+                    .get(5, TimeUnit.SECONDS);
+            assertThat(client.results).hasSize(1);
+            assertThat(client.results.get(0).isSuccess()).isEqualTo("success".equals(outcome));
+            if ("failure".equals(outcome)) {
+                assertThat(client.results.get(0).getError()).contains(failure);
+            } else if ("cancel".equals(outcome)) {
+                assertThat(client.results.get(0).getError().orElseThrow())
+                        .isInstanceOf(CancellationException.class);
+            }
+            assertThat(response.isDone()).isFalse();
+            response.complete(new AppResponse("late"));
+            assertThat(client.results).hasSize(1);
+            assertThat(strategy.active.get()).isSameAs(callerPrevious);
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
     @Test
     void supportHolderClearRestoresPreviousActiveSnapshotAndProxyFactoryOrderIsInsideStub() {
         var wrapper =
@@ -503,8 +565,8 @@ class RpcDubboTracingTest {
         AsyncService proxy = new RpcDubboProxyFactory(rawFactory).getProxy(cluster);
         holder[0] = proxy;
 
-        assertThat(proxy).isEqualTo(proxy);
-        assertThat(proxy).isNotEqualTo(new Object());
+        assertProxyEquality(proxy, proxy, true);
+        assertProxyEquality(proxy, new Object(), false);
         assertThat(proxy).hasSameHashCodeAs(target);
         assertThat(proxy).hasToString(target.toString());
 
@@ -585,6 +647,10 @@ class RpcDubboTracingTest {
         default String call(String syncOverload) {
             return syncOverload;
         }
+    }
+
+    private static void assertProxyEquality(Object proxy, Object other, boolean expected) {
+        assertThat(proxy.equals(other)).isEqualTo(expected);
     }
 
     static final class RecordingStrategy implements RpcTracingStrategy {

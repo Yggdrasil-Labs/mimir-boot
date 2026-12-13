@@ -90,7 +90,7 @@ public class AccessLogFilter implements Filter {
             }
         } catch (IOException | ServletException | RuntimeException | Error e) {
             failure = e;
-            lifecycle.failure = e;
+            lifecycle.failure.set(new TerminalState(ERROR, e.getClass().getName()));
             throw e;
         } finally {
             if (!async && !lifecycle.containerManaged) {
@@ -122,8 +122,8 @@ public class AccessLogFilter implements Filter {
         private final Object deferredAsyncLock = new Object();
         private AsyncContext activeDeferredContext;
         private volatile boolean containerManaged;
-        private volatile Throwable failure;
-        private volatile TerminalState deferredTerminal;
+        private final AtomicReference<TerminalState> failure = new AtomicReference<>();
+        private final AtomicReference<TerminalState> deferredTerminal = new AtomicReference<>();
         private final long startNanos = System.nanoTime();
         private final AtomicReference<LifecycleState> state =
                 new AtomicReference<>(LifecycleState.initial());
@@ -210,11 +210,11 @@ public class AccessLogFilter implements Filter {
         }
 
         private TerminalState resolveDeferredTerminalState() {
-            Throwable recordedFailure = failure;
+            TerminalState recordedFailure = failure.get();
             if (recordedFailure != null) {
-                return new TerminalState(ERROR, recordedFailure.getClass().getName());
+                return recordedFailure;
             }
-            TerminalState observedTerminal = deferredTerminal;
+            TerminalState observedTerminal = deferredTerminal.get();
             if (observedTerminal != null) {
                 return observedTerminal;
             }
@@ -256,18 +256,18 @@ public class AccessLogFilter implements Filter {
 
                 @Override
                 public void onTimeout(AsyncEvent event) {
-                    deferredTerminal = new TerminalState("TIMEOUT", "ASYNC_TIMEOUT");
+                    deferredTerminal.set(new TerminalState("TIMEOUT", "ASYNC_TIMEOUT"));
                 }
 
                 @Override
                 public void onError(AsyncEvent event) {
                     Throwable throwable = event.getThrowable();
-                    deferredTerminal =
+                    deferredTerminal.set(
                             new TerminalState(
                                     ERROR,
                                     throwable == null
                                             ? "ASYNC_ERROR_WITHOUT_THROWABLE"
-                                            : throwable.getClass().getName());
+                                            : throwable.getClass().getName()));
                 }
 
                 @Override

@@ -3,7 +3,6 @@ package com.yggdrasil.labs.tracing.web;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.AsyncEvent;
@@ -26,17 +25,18 @@ import io.opentelemetry.context.Context;
 /** 请求属性持有唯一观察；异步通知只采集错误，真正结束由容器终态提交。 */
 final class TraceRequestLifecycle implements AsyncListener {
     static final String ATTRIBUTE = TraceRequestLifecycle.class.getName();
-    private final AtomicBoolean completed = new AtomicBoolean();
     private final List<Runnable> completionActions = new ArrayList<>();
     private final String requestId;
     private static final String REQUEST_ID_KEY = "requestId";
     private static final Set<String> STANDARD_HTTP_METHODS =
             Set.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE");
-    private volatile Observation observation;
-    private volatile ServerRequestObservationContext observationContext;
-    private volatile Context traceContext;
-    private volatile String requestPathPattern;
-    private volatile boolean errorDispatched;
+    // 观察及上下文引用由生命周期锁统一发布、访问和释放。
+    private Observation observation;
+    private ServerRequestObservationContext observationContext;
+    private Context traceContext;
+    private boolean completed;
+    private String requestPathPattern;
+    private boolean errorDispatched;
     private AsyncContext activeAsyncContext;
 
     TraceRequestLifecycle(
@@ -46,7 +46,7 @@ final class TraceRequestLifecycle implements AsyncListener {
         this.requestId = requestId;
     }
 
-    Observation observation() {
+    synchronized Observation observation() {
         return observation;
     }
 
@@ -54,26 +54,28 @@ final class TraceRequestLifecycle implements AsyncListener {
         return requestId;
     }
 
-    Context traceContext() {
+    synchronized Context traceContext() {
         return traceContext;
     }
 
-    void traceContext(Context context) {
-        traceContext = context;
+    synchronized void traceContext(Context context) {
+        if (!completed) {
+            traceContext = context;
+        }
     }
 
-    void enterErrorDispatch() {
+    synchronized void enterErrorDispatch() {
         if (!errorDispatched) {
             captureRoute();
             errorDispatched = true;
         }
     }
 
-    boolean isErrorDispatched() {
+    synchronized boolean isErrorDispatched() {
         return errorDispatched;
     }
 
-    void captureRoute() {
+    synchronized void captureRoute() {
         if (errorDispatched) {
             return;
         }
@@ -87,7 +89,7 @@ final class TraceRequestLifecycle implements AsyncListener {
         }
     }
 
-    void restoreRoute() {
+    synchronized void restoreRoute() {
         var context = observationContext;
         if (context != null) {
             context.setPathPattern(requestPathPattern);
@@ -95,7 +97,7 @@ final class TraceRequestLifecycle implements AsyncListener {
     }
 
     synchronized boolean onCompletion(Runnable action) {
-        if (completed.get()) {
+        if (completed) {
             return false;
         }
         completionActions.add(action);
@@ -104,6 +106,9 @@ final class TraceRequestLifecycle implements AsyncListener {
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // 按 Servlet AsyncContext 实例跟踪当前活跃异步周期。
     synchronized void registerAsync(HttpServletRequest request) {
+        if (completed) {
+            return;
+        }
         AsyncContext asyncContext = request.getAsyncContext();
         if (asyncContext != null && activeAsyncContext != asyncContext) {
             asyncContext.addListener(this);
@@ -111,8 +116,11 @@ final class TraceRequestLifecycle implements AsyncListener {
         }
     }
 
-    void error(Throwable failure) {
-        var context = observationContext;
+    synchronized void error(Throwable failure) {
+        recordError(observationContext, failure);
+    }
+
+    private static void recordError(ServerRequestObservationContext context, Throwable failure) {
         if (failure != null && context != null) {
             context.setError(
                     failure instanceof jakarta.servlet.ServletException
@@ -123,29 +131,30 @@ final class TraceRequestLifecycle implements AsyncListener {
     }
 
     void finish(HttpServletRequest request, HttpServletResponse response) {
-        List<Runnable> actions;
-        synchronized (this) {
-            if (!completed.compareAndSet(false, true)) {
-                return;
-            }
-            actions = List.copyOf(completionActions);
-            completionActions.clear();
+        Completion completion = prepareCompletion();
+        if (completion == null) {
+            return;
         }
         String previousRequestId = MDC.get(REQUEST_ID_KEY);
-        try (TraceScope ignored = traceContext == null ? null : new TraceScope(traceContext)) {
+        try (TraceScope ignored =
+                completion.traceContext() == null
+                        ? null
+                        : new TraceScope(completion.traceContext())) {
             MDC.put(REQUEST_ID_KEY, requestId);
+            var context = completion.observationContext();
             Object failure = request.getAttribute(RequestDispatcher.ERROR_EXCEPTION);
             if (failure instanceof Throwable throwable) {
-                error(throwable);
+                recordError(context, throwable);
             }
-            observationContext.setResponse(response);
+            context.setResponse(response);
             // ERROR 页的映射不能覆盖业务请求的低基数路由。
-            restoreRoute();
-            RuntimeException callbackFailure = runCompletionActions(actions);
+            context.setPathPattern(completion.pathPattern());
+            RuntimeException callbackFailure = runCompletionActions(completion.actions());
+            Observation observation = completion.observation();
             if (!observation.isNoop()) {
-                recordHttpResult(request, response);
-                if (observationContext.getError() != null) {
-                    observation.error(observationContext.getError());
+                recordHttpResult(request, response, completion);
+                if (context.getError() != null) {
+                    observation.error(context.getError());
                 }
                 observation.stop();
             }
@@ -158,14 +167,39 @@ final class TraceRequestLifecycle implements AsyncListener {
             } else {
                 MDC.put(REQUEST_ID_KEY, previousRequestId);
             }
-            observation = null;
-            observationContext = null;
-            traceContext = null;
             request.removeAttribute(ATTRIBUTE);
             request.removeAttribute(
                     ServerHttpObservationFilter.CURRENT_OBSERVATION_CONTEXT_ATTRIBUTE);
         }
     }
+
+    private synchronized Completion prepareCompletion() {
+        if (completed) {
+            return null;
+        }
+        completed = true;
+        Completion completion =
+                new Completion(
+                        observation,
+                        observationContext,
+                        traceContext,
+                        requestPathPattern,
+                        List.copyOf(completionActions));
+        completionActions.clear();
+        // 锁内将观察及上下文移交给唯一终态线程，迟到的通知不再访问这些可变对象。
+        observation = null;
+        observationContext = null;
+        traceContext = null;
+        activeAsyncContext = null;
+        return completion;
+    }
+
+    private record Completion(
+            Observation observation,
+            ServerRequestObservationContext observationContext,
+            Context traceContext,
+            String pathPattern,
+            List<Runnable> actions) {}
 
     private static RuntimeException runCompletionActions(List<Runnable> actions) {
         RuntimeException callbackFailure = null;
@@ -183,17 +217,18 @@ final class TraceRequestLifecycle implements AsyncListener {
         return callbackFailure;
     }
 
-    private void recordHttpResult(HttpServletRequest request, HttpServletResponse response) {
-        if (traceContext == null) {
+    private static void recordHttpResult(
+            HttpServletRequest request, HttpServletResponse response, Completion completion) {
+        if (completion.traceContext() == null) {
             return;
         }
-        Span span = Span.fromContext(traceContext);
+        Span span = Span.fromContext(completion.traceContext());
         String method = request.getMethod();
         if (method != null && STANDARD_HTTP_METHODS.contains(method)) {
             span.setAttribute("http.method", method);
         }
         span.setAttribute("http.status_code", response.getStatus());
-        String pathPattern = observationContext.getPathPattern();
+        String pathPattern = completion.observationContext().getPathPattern();
         if (pathPattern != null && !pathPattern.isBlank()) {
             span.setAttribute("http.route", pathPattern);
         }
@@ -225,8 +260,10 @@ final class TraceRequestLifecycle implements AsyncListener {
         AsyncContext restarted = event.getAsyncContext();
         if (restarted != null) {
             synchronized (this) {
-                restarted.addListener(this);
-                activeAsyncContext = restarted;
+                if (!completed) {
+                    restarted.addListener(this);
+                    activeAsyncContext = restarted;
+                }
             }
         }
     }

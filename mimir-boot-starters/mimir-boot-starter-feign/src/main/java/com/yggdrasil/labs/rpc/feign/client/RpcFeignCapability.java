@@ -1,6 +1,7 @@
 package com.yggdrasil.labs.rpc.feign.client;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.core.Ordered;
 
@@ -19,7 +20,7 @@ public class RpcFeignCapability implements Capability, Ordered {
     private final RpcHookChain hookChain;
     private final RpcTracerBridge tracerBridge;
     private final FeignProperties properties;
-    private volatile RpcTracingStrategy tracingStrategy;
+    private final AtomicReference<RpcTracingStrategy> tracingStrategy;
 
     public RpcFeignCapability(
             RpcHookChain hookChain, RpcTracerBridge tracerBridge, FeignProperties properties) {
@@ -34,7 +35,7 @@ public class RpcFeignCapability implements Capability, Ordered {
         this.hookChain = hookChain;
         this.tracerBridge = tracerBridge;
         this.properties = properties;
-        this.tracingStrategy = tracingStrategy;
+        this.tracingStrategy = new AtomicReference<>(tracingStrategy);
     }
 
     @Override
@@ -45,9 +46,7 @@ public class RpcFeignCapability implements Capability, Ordered {
 
     /** 在 Spring Bean 初始化时补齐旧构造入口的策略，保留应用已显式提供的策略。 */
     public void initializeTracingStrategy(RpcTracingStrategy strategy) {
-        if (tracingStrategy == null) {
-            tracingStrategy = strategy;
-        }
+        tracingStrategy.compareAndSet(null, strategy);
     }
 
     @Override
@@ -56,7 +55,9 @@ public class RpcFeignCapability implements Capability, Ordered {
             return client;
         }
         if (client instanceof RpcFeignClient rpcClient) {
-            return isTracingEnabled() ? rpcClient.withTracingStrategy(tracingStrategy) : rpcClient;
+            return isTracingEnabled()
+                    ? rpcClient.withTracingStrategy(tracingStrategy.get())
+                    : rpcClient;
         }
         if (isTracingEnabled()) {
             if (!RpcFeignTransportClients.allowsTracing(client)) {
@@ -69,7 +70,7 @@ public class RpcFeignCapability implements Capability, Ordered {
                     hookChain,
                     tracerBridge,
                     properties,
-                    tracingStrategy);
+                    tracingStrategy.get());
         }
         return new RpcFeignClient(client, hookChain, tracerBridge, properties);
     }
@@ -80,13 +81,13 @@ public class RpcFeignCapability implements Capability, Ordered {
                 client,
                 transport -> {
                     if (transport instanceof RpcFeignClient rpcTransport) {
-                        return rpcTransport.withTracingStrategy(tracingStrategy);
+                        return rpcTransport.withTracingStrategy(tracingStrategy.get());
                     }
                     if (transport instanceof RpcFeignSendingClient) {
                         return transport;
                     }
-                    if (transport.getClass().getName().equals("feign.okhttp.OkHttpClient")) {
-                        return new RpcFeignOkHttpClient(transport, tracingStrategy);
+                    if (RpcFeignOptionalTypes.isOkHttpClient(transport)) {
+                        return new RpcFeignOkHttpClient(transport, tracingStrategy.get());
                     }
                     RpcFeignTransportClients.checkTransport(transport);
                     return new RpcFeignClient(
@@ -94,13 +95,13 @@ public class RpcFeignCapability implements Capability, Ordered {
                             new RpcHookChain(List.of()),
                             new NoopRpcTracerBridge(),
                             properties,
-                            tracingStrategy);
+                            tracingStrategy.get());
                 });
     }
 
     /** 判断该能力是否实际拥有已启用的协议追踪，供观察接管核对所有权。 */
     public boolean isTracingEnabled() {
-        return tracingStrategy != null
+        return tracingStrategy.get() != null
                 && properties.isEnabled()
                 && properties.isContextPropagationEnabled();
     }

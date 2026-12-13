@@ -13,6 +13,8 @@ import org.apache.dubbo.rpc.RpcInvocation;
 
 /** 处理 Dubbo 调用载体的大小写不敏感提取与并发安全的标准头覆写。 */
 final class DubboTraceAttachments {
+    private static final Object ATTACHMENTS_LOCK = new Object();
+
     private DubboTraceAttachments() {}
 
     static String read(Invocation invocation, String key) {
@@ -59,7 +61,8 @@ final class DubboTraceAttachments {
             }
             return;
         }
-        synchronized (rpcInvocation) {
+        // 只串行化非并发附件的转换；并发 Map 的后续注入不取锁，也不占用业务 Invocation 的监视器。
+        synchronized (ATTACHMENTS_LOCK) {
             Map<String, Object> latestRaw = rpcInvocation.getObjectAttachments();
             if (latestRaw instanceof ConcurrentHashMap<String, Object> concurrent) {
                 if (!matchesInjectedHeaders(concurrent, headers)) {

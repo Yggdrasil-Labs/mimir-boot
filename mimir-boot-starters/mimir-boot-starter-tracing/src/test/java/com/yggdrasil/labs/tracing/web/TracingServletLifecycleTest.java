@@ -471,6 +471,7 @@ class TracingServletLifecycleTest {
 
     private static void assertRestoredContainerThreads(Probe probe) {
         assertThat(probe.containerLogs)
+                .isNotEmpty()
                 .allSatisfy(
                         snapshot -> {
                             assertThat(snapshot.retainedLifecycle()).isFalse();

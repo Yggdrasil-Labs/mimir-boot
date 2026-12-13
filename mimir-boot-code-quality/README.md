@@ -68,9 +68,21 @@ BOM 不管理插件依赖版本，也不自动启用检查。以下为仅检查�
 
 ## 规则边界与替换
 
-`main-ruleset.xml` 直接定义 45 条生产规则，检查公开类型和方法的 Javadoc、Java 命名和常见坏味道。`CognitiveComplexity` 的 `reportLevel` 为 16；PMD 从 16 起报告，阈值贴近 Sonar 允许 15 的设置，但不代表两者规则或计算结果全面等价。`AvoidDuplicateLiterals` 仅对长度至少 5、重复达到 3 次的字面量报告，并跳过注解。`UncommentedEmptyMethodBody` 与 `UncommentedEmptyConstructor` 检查空方法体/构造器体内是否有注释；这是方法体内注释检查，与 Javadoc 要求不同，private 构造器默认排除。另启用 `UseTryWithResources`。扫描范围由 Maven 实际源码根决定，支持自定义目录与追加源码根；规则 XML 不过滤路径。默认排除 `target/generated-sources`，CPD 阈值为 100 tokens。
+`main-ruleset.xml` 直接定义 48 条生产规则，检查公开类型和方法的 Javadoc、Java 命名和常见坏味道。`CognitiveComplexity` 的 `reportLevel` 为 16；PMD 从 16 起报告，阈值贴近 Sonar 允许 15 的设置，但不代表两者规则或计算结果全面等价。`AvoidDuplicateLiterals` 仅对长度至少 5、重复达到 3 次的字面量报告，并跳过注解。`UncommentedEmptyMethodBody` 与 `UncommentedEmptyConstructor` 检查空方法体/构造器体内是否有注释；这是方法体内注释检查，与 Javadoc 要求不同，private 构造器默认排除。另启用 `UseTryWithResources`。扫描范围由 Maven 实际源码根决定，支持自定义目录与追加源码根；规则 XML 不过滤路径。默认排除 `target/generated-sources`，CPD 阈值为 100 tokens。
 
-`test-ruleset.xml` 通过 `test-pmd` 入口检查 Maven 实际测试源码根，排除 `target/generated-test-sources`，启用 11 条规则。新增空方法体/构造器体内注释检查和 `UseTryWithResources`；测试规则集不启用 `AvoidDuplicateLiterals` 与复杂度规则。
+`test-ruleset.xml` 通过 `test-pmd` 入口检查 Maven 实际测试源码根，排除 `target/generated-test-sources`，启用 13 条规则。新增空方法体/构造器体内注释检查和 `UseTryWithResources`；测试规则集不启用 `AvoidDuplicateLiterals` 与复杂度规则。
+
+以下 XPath 规则随原有规则集生效，使用 PMD 7.17.0 的 Java 语法树和类型解析。仓库的严格模式会阻断命中，消费者继续沿用各自的 PMD 失败策略。
+
+| 范围 | 规则 | 检查边界 |
+|---|---|---|
+| 主源码 | `AvoidVolatileReference` | 报告 `volatile` 数组及对象引用，排除基本类型、字符串和基本类型包装类。根据共享状态选择不可变快照、原子操作或锁，单独使用原子引用也不能保护对象内容 |
+| 主源码 | `AvoidParameterMonitor` | 报告直接用当前方法或构造器形参加锁的同步块，保留私有监视器 |
+| 主源码 | `AvoidClassNameComparison` | 报告 `Class.getName()` 与字符串字面量直接调用 `equals` 的两种方向。可选依赖应在可见的类加载器内解析后比较类型 |
+| 测试源码 | `AvoidSelfAssertion` | 报告 AssertJ `Assertions.assertThat(x)` 直接对同一变量调用 `isEqualTo`、`isNotEqualTo`、`isSameAs` 或 `isNotSameAs` |
+| 测试源码 | `AvoidUnrelatedObjectAssertion` | 报告 AssertJ 对具体类型的值与 `new Object()` 直接做相等或不等断言。验证代理的 `equals` 契约时应实际调用该方法 |
+
+上述规则只检查列出的写法。测试使用 `allSatisfy` 时应保证集合非空，已有独立长度断言的情况不额外要求链式断言。跨语句分析和新代码可靠性评级仍由 SonarCloud 执行。
 
 - 测试断言与声明：`UnnecessaryBooleanAssertion`、`DetachedTestCase`、`SimplifiableTestAssertion`、`JUnit5TestShouldBePackagePrivate`。
 - 通用错误：`UnusedLocalVariable`、`BrokenNullCheck`、`EmptyCatchBlock`、`ImplicitSwitchFallThrough`。
