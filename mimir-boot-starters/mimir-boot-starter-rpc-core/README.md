@@ -2,6 +2,10 @@
 
 RPC 内核抽象模块，提供统一调用模型、上下文与可插拔扩展点，供 Dubbo/Feign 等 RPC 框架适配。治理、观测、安全等具体实现由其他 Starter（log/metrics/security/governance 等）按需接入。
 
+标准调用链通过可选 `RpcTracingStrategy` 接入，不为 RPC Core 引入追踪实现依赖。`startClient` / `startServer` 返回 `RpcTraceCall`，分别接受元数据与载体写入器 / 读取器；写入器接收 null 表示移除字段。句柄可跨线程持有，`openScope()` 的作用域须在创建它的线程关闭；关闭作用域不结束调用，`finish(RpcCallResult, OptionalInt)` 并发重复执行仅首次生效。HTTP 适配器传入状态码，其他协议传空值。
+
+未安装策略时继续执行既有 `RpcTracerBridge`，原公开签名和自定义 Hook 保持兼容。直接使用 `RpcExecutionTemplate` 时，旧 Bridge 注入只服从核心的 `context-propagation-enabled`；Feign / Dubbo 各自使用自己的协议传播开关。真实追踪启用后，协议策略独占 W3C 标准字段，旧 Bridge 可继续承担 requestId 等扩展职责。
+
 ## 模块概述和用途
 
 - 定位：企业级 RPC 基线抽象，不耦合具体治理/观测/安全实现
