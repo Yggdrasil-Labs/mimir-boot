@@ -383,7 +383,7 @@ async function runJavaQualityInternal(options) {
     const expectedPath = path.join(options.reportDirectory, 'build-manifest.json');
     const effectivePomPath = path.join(options.reportDirectory, 'effective-pom.xml');
     const modelLog = path.join(options.reportDirectory, 'logs', 'java-build-model.log');
-    const modelArgs = ['-B', '-Pci', 'help:effective-pom', `-Doutput=${effectivePomPath}`];
+    const modelArgs = ['-B', '-nsu', '-Pci', 'help:effective-pom', `-Doutput=${effectivePomPath}`];
     let modelResult;
     try {
         await validateBuildInputs(options.root);
@@ -422,7 +422,7 @@ async function runJavaQualityInternal(options) {
         const buildLog = path.join(options.reportDirectory, 'logs', 'java-build.log');
         // 按可用 CPU 限制模块并行度，最多四线程；模块内部保持既有执行方式。
         const reactorThreads = Math.min(4, availableParallelism());
-        const buildArgs = ['-B', `-T${reactorThreads}`, '-Pci', 'clean', 'verify'];
+        const buildArgs = ['-B', '-nsu', `-T${reactorThreads}`, '-Pci', 'clean', 'verify'];
         buildResult = await runCommand({ command: path.join(options.root, 'mvnw'), args: buildArgs, cwd: options.root, logPath: buildLog });
         appendResult(report, {
             check: createCheck({
