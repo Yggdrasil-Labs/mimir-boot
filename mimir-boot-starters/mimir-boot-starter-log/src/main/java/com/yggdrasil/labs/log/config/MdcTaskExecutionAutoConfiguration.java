@@ -29,7 +29,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @AutoConfiguration(before = TaskExecutionAutoConfiguration.class)
 @ConditionalOnClass(ThreadPoolTaskExecutor.class)
 @ConditionalOnProperty(prefix = "mimir.boot.log.mdc", name = "enabled", havingValue = "true")
-@ConditionalOnMissingBean(Executor.class)
+@ConditionalOnMissingBean({Executor.class, TaskContextPropagation.class})
 public class MdcTaskExecutionAutoConfiguration {
 
     /** 旧 Builder 在 Boot 3.4 移除，按类名判断，类不存在时自动忽略 */

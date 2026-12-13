@@ -153,6 +153,17 @@ class MdcTaskExecutionAutoConfigurationTest {
     }
 
     @Test
+    void optional_context_strategy_owns_installation_and_old_mdc_adapter_yields() {
+        runner.withBean(TaskContextPropagation.class, () -> MdcTasks::compose)
+                .run(
+                        context -> {
+                            assertThat(context)
+                                    .doesNotHaveBean(MdcApplicationTaskExecutorPostProcessor.class);
+                            assertThat(runAndCapture(executor(context))).isNull();
+                        });
+    }
+
+    @Test
     void reused_boot_builder_keeps_explicit_decorator_untouched() {
         runner.withUserConfiguration(OneDecorator.class)
                 .run(

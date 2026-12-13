@@ -2,6 +2,7 @@ package com.yggdrasil.labs.log.web;
 
 import jakarta.servlet.Filter;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -41,14 +42,31 @@ public class AccessLogAutoConfiguration {
         this.properties = properties;
     }
 
-    /** 注册访问日志过滤器 */
+    /**
+     * 注册访问日志过滤器
+     *
+     * @param context 可选的访问日志上下文桥
+     * @return 访问日志过滤器注册 Bean
+     */
     @Bean
     @ConditionalOnMissingBean(name = "accessLogFilter")
+    public FilterRegistrationBean<Filter> accessLogFilter(
+            ObjectProvider<AccessLogContext> context) {
+        return accessLogFilter(context.getIfAvailable());
+    }
+
+    /** 保留直接调用配置方法的兼容入口。 */
     public FilterRegistrationBean<Filter> accessLogFilter() {
+        return accessLogFilter((AccessLogContext) null);
+    }
+
+    private FilterRegistrationBean<Filter> accessLogFilter(AccessLogContext context) {
         FilterRegistrationBean<Filter> registrationBean =
                 new FilterRegistrationBean<>(
                         new AccessLogFilter(
-                                properties.getSlowThresholdMs(), properties.getExcludePaths()));
+                                properties.getSlowThresholdMs(),
+                                properties.getExcludePaths(),
+                                context));
 
         registrationBean.setName("accessLogFilter");
         registrationBean.addUrlPatterns("/*");

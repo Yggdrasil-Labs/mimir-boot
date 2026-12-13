@@ -13,6 +13,7 @@ import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import com.yggdrasil.labs.common.constant.CommonConstants;
 import com.yggdrasil.labs.common.constant.HttpHeaderConstants;
+import com.yggdrasil.labs.web.tracing.WebTraceIdentity;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -32,6 +33,16 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 public class TraceInterceptor implements AsyncHandlerInterceptor {
+
+    private final WebTraceIdentity traceIdentity;
+
+    public TraceInterceptor() {
+        this(null);
+    }
+
+    public TraceInterceptor(WebTraceIdentity traceIdentity) {
+        this.traceIdentity = traceIdentity;
+    }
 
     public static final String TRACE_ID = CommonConstants.TRACE_ID;
     private static final String MDC_STACK_ATTRIBUTE =
@@ -55,6 +66,10 @@ public class TraceInterceptor implements AsyncHandlerInterceptor {
     @Override
     public boolean preHandle(
             HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // 入口 Filter 已统一设置真实身份；被谓词拒绝时也不得回退生成旧 trace ID。
+        if (traceIdentity != null) {
+            return true;
+        }
         // 获取或生成 traceId
         String traceId = getOrGenerateTraceId(request);
         String requestId = getOrGenerateRequestId(request);
@@ -96,12 +111,18 @@ public class TraceInterceptor implements AsyncHandlerInterceptor {
             HttpServletResponse response,
             Object handler,
             Exception ex) {
+        if (traceIdentity != null) {
+            return;
+        }
         restorePreviousMdcState(request);
     }
 
     @Override
     public void afterConcurrentHandlingStarted(
             HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (traceIdentity != null) {
+            return;
+        }
         restorePreviousMdcState(request);
     }
 
