@@ -6,9 +6,10 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.ServiceConfigurationError;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
@@ -23,11 +24,12 @@ import io.opentelemetry.sdk.trace.export.SpanExporter;
 @EnableConfigurationProperties(TracingProperties.class)
 @Lazy(false)
 public class TracingAutoConfiguration implements AutoCloseable {
+    private static final Logger LOGGER = LoggerFactory.getLogger(TracingAutoConfiguration.class);
     private static final String EXPORT_ENABLED = "mimir.boot.tracing.export.enabled";
     private static final String EXPORT_ENDPOINT = "mimir.boot.tracing.export.endpoint";
     private static final String HTTP_EXPORTER =
             "io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter";
-    private final SpanExporter exporter;
+    private SpanExporter exporter;
 
     public TracingAutoConfiguration(
             TracingProperties properties, ResourceLoader resourceLoader, Environment environment) {
@@ -46,6 +48,7 @@ public class TracingAutoConfiguration implements AutoCloseable {
                             + " io.opentelemetry:opentelemetry-exporter-otlp。请添加依赖或关闭导出。");
         }
         exporter = createExporter(readEndpoint(environment));
+        LOGGER.info("Mimir 链路追踪 OTLP HTTP 导出器已就绪（endpoint 已隐去）");
     }
 
     private static String readEndpoint(Environment environment) {
@@ -58,8 +61,8 @@ public class TracingAutoConfiguration implements AutoCloseable {
                         + ":"
                         + endpoint.getRawSchemeSpecificPart();
             }
-        } catch (BindException | URISyntaxException ignored) {
-            // 绑定和 URI 异常均可能含有原值，统一使用固定提示。
+        } catch (RuntimeException | URISyntaxException ignored) {
+            // 绑定、占位符解析和 URI 异常均可能含有原值，统一使用固定提示。
         }
         throw new IllegalStateException(
                 EXPORT_ENDPOINT
@@ -87,10 +90,24 @@ public class TracingAutoConfiguration implements AutoCloseable {
         }
     }
 
+    boolean hasExporter() {
+        return exporter != null;
+    }
+
+    SpanExporter takeExporter() {
+        SpanExporter result = exporter;
+        exporter = null;
+        return result;
+    }
+
     @Override
     public void close() {
-        if (exporter != null) {
-            exporter.close();
+        SpanExporter toClose = exporter;
+        exporter = null;
+        if (toClose != null) {
+            try (toClose) {
+                // 使用 try-with-resources 确保关闭并释放引用。
+            }
         }
     }
 

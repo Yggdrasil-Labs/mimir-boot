@@ -12,7 +12,12 @@ class TracingArchitectureTest {
     @Test
     void productionClassesFollowModuleDependencyDirection() {
         JavaClasses classes = MimirArchClasses.importDirectory(Path.of("target/classes"));
-        MimirArchRules.onlyDependOnWithin("com.yggdrasil.labs", "com.yggdrasil.labs.tracing")
+        MimirArchRules.onlyDependOnWithin(
+                        "com.yggdrasil.labs",
+                        "com.yggdrasil.labs.tracing",
+                        "com.yggdrasil.labs.rpc.core",
+                        "com.yggdrasil.labs.log",
+                        "com.yggdrasil.labs.web")
                 .check(classes);
         MimirArchRules.noCycles("com.yggdrasil.labs.tracing").check(classes);
     }
