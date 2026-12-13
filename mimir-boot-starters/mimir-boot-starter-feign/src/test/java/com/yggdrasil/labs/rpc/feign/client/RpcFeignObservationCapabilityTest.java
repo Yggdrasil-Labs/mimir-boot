@@ -1,0 +1,147 @@
+package com.yggdrasil.labs.rpc.feign.client;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.Test;
+
+import feign.Client;
+import feign.Request;
+import feign.Response;
+import feign.micrometer.FeignContext;
+import feign.micrometer.FeignObservationConvention;
+import io.micrometer.common.KeyValues;
+import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
+import io.micrometer.tracing.handler.TracingAwareMeterObservationHandler;
+
+class RpcFeignObservationCapabilityTest {
+
+    @Test
+    void keepsMetricsAndConventionForIOExceptionAndSuccessWithoutInvokingNativeTracing()
+            throws IOException {
+        AtomicInteger tracingStarts = new AtomicInteger();
+        AtomicInteger sends = new AtomicInteger();
+        ObservationRegistry registry = ObservationRegistry.create();
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        registry.observationConfig()
+                .observationHandler(
+                        new ObservationHandler.AllMatchingCompositeObservationHandler(
+                                new DefaultTracingObservationHandler(Tracer.NOOP) {
+                                    @Override
+                                    public void onStart(Observation.Context context) {
+                                        tracingStarts.incrementAndGet();
+                                    }
+                                },
+                                new TracingAwareMeterObservationHandler<>(
+                                        new DefaultMeterObservationHandler(meters), Tracer.NOOP)));
+        IOException primary = new IOException("first");
+        Client transport =
+                (request, options) -> {
+                    if (sends.incrementAndGet() == 1) {
+                        throw primary;
+                    }
+                    return Response.builder()
+                            .request(request)
+                            .status(204)
+                            .headers(Map.of())
+                            .build();
+                };
+        Client client = new RpcFeignObservationCapability(registry, convention()).enrich(transport);
+        Request request =
+                Request.create(
+                        Request.HttpMethod.GET, "http://example.test", Map.of(), null, null, null);
+
+        assertThatThrownBy(() -> client.execute(request, new Request.Options())).isSameAs(primary);
+        client.execute(request, new Request.Options());
+
+        assertThat(tracingStarts).hasValue(0);
+        assertThat(meters.get("custom.feign").tag("outcome", "failure").timer().count())
+                .isEqualTo(1);
+        assertThat(meters.get("custom.feign").tag("outcome", "204").timer().count()).isEqualTo(1);
+        assertThat(registry.getCurrentObservation()).isNull();
+    }
+
+    @Test
+    void metricsRegistryPreservesNoopAndObservationCapabilityDoesNotRejectValidOkHttp() {
+        assertThat(new RpcFeignMetricsRegistry(ObservationRegistry.NOOP).isNoop()).isTrue();
+        ObservationRegistry tracingOnly = ObservationRegistry.create();
+        tracingOnly
+                .observationConfig()
+                .observationHandler(new DefaultTracingObservationHandler(Tracer.NOOP));
+        assertThat(new RpcFeignMetricsRegistry(tracingOnly).isNoop()).isTrue();
+        okhttp3.OkHttpClient raw =
+                new okhttp3.OkHttpClient.Builder()
+                        .retryOnConnectionFailure(false)
+                        .followRedirects(false)
+                        .followSslRedirects(false)
+                        .build();
+        try {
+            Client okHttp = new feign.okhttp.OkHttpClient(raw);
+            Client enriched =
+                    new RpcFeignObservationCapability(ObservationRegistry.NOOP, convention())
+                            .enrich(okHttp);
+            assertThat(enriched).isNotNull();
+        } finally {
+            raw.dispatcher().executorService().shutdownNow();
+            raw.connectionPool().evictAll();
+        }
+    }
+
+    @Test
+    void asyncClientEnrichPreservesNativeTracingHandler() {
+        AtomicInteger tracingStarts = new AtomicInteger();
+        ObservationRegistry registry = ObservationRegistry.create();
+        registry.observationConfig()
+                .observationHandler(
+                        new DefaultTracingObservationHandler(Tracer.NOOP) {
+                            @Override
+                            public void onStart(Observation.Context context) {
+                                tracingStarts.incrementAndGet();
+                                super.onStart(context);
+                            }
+                        });
+        feign.AsyncClient<Object> rawAsync =
+                (request, options, context) ->
+                        java.util.concurrent.CompletableFuture.completedFuture(
+                                Response.builder()
+                                        .request(request)
+                                        .status(200)
+                                        .headers(Map.of())
+                                        .build());
+        feign.AsyncClient<Object> enriched =
+                new RpcFeignObservationCapability(registry, convention()).enrich(rawAsync);
+        Request request =
+                Request.create(
+                        Request.HttpMethod.GET, "http://example.test", Map.of(), null, null, null);
+        enriched.execute(request, new Request.Options(), java.util.Optional.empty()).join();
+        assertThat(tracingStarts).hasValue(1);
+    }
+
+    private static FeignObservationConvention convention() {
+        return new FeignObservationConvention() {
+            @Override
+            public String getName() {
+                return "custom.feign";
+            }
+
+            @Override
+            public KeyValues getLowCardinalityKeyValues(FeignContext context) {
+                return KeyValues.of(
+                        "outcome",
+                        context.getResponse() == null
+                                ? "failure"
+                                : String.valueOf(context.getResponse().status()));
+            }
+        };
+    }
+}
