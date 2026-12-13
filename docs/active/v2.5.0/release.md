@@ -4,7 +4,7 @@ status: in-progress
 branch: feature/mimir_boot_2.5.0
 created: 2026-11-28
 released: null
-updated: 2026-12-03
+updated: 2026-12-11
 ---
 
 # v2.5.0 版本记录
@@ -13,7 +13,7 @@ updated: 2026-12-03
 
 本版以标准调用链闭环为主线，规划独立 Tracing Starter，显式启用 Micrometer/OpenTelemetry 接入，覆盖 Web、Feign/Dubbo、异步上下文及日志关联，OTLP 导出独立启用。讨论依据见[版本级 Brainstorm](./brainstorm.md)，正式行为契约见[需求规格](./distributed-tracing/spec.md)。
 
-当前阶段：已按实施计划启动 T1，接入 Tracing Starter 制品和启动配置校验，开启导出时构造 HTTP exporter 并在上下文关闭时释放。管线选择、批处理发送与协议接入待实施和验证。v2.5.0 为规划目标，开发制品版本以[根 POM](../../../pom.xml)为准。相关文档见[架构 RFC](../../design-docs/arch-distributed-tracing.md)、[详细设计](./distributed-tracing/design.md)与[实施计划](./distributed-tracing/plan.md)。
+追踪主线已接入 MVC、异步任务、Feign、Dubbo 和 OTLP HTTP/protobuf。当前在 `feature/mimir_boot_2.5.0` 验收候选制品。版本号以[根 POM](../../../pom.xml)为准。各行为和验收入口见[详细设计](./distributed-tracing/design.md)与[实施计划](./distributed-tracing/plan.md)。
 
 ## 待办事项
 
@@ -42,7 +42,7 @@ updated: 2026-12-03
 
 ## 需求交付
 
-标准调用链已形成正式方案，尚无完成交付的需求。
+标准调用链已进入本地候选制品验收。
 
 | 需求 | 路径 | 状态 | 简述 |
 |---|---|---|---|
@@ -62,7 +62,11 @@ updated: 2026-12-03
 
 ## 最终验证摘要
 
-当前处于 T1 实施阶段，追踪需求的最终验收待执行。
+本地分阶段验证覆盖了真实 MVC 异步派发、Feign 实际传输与 Dubbo 双提供端故障切换、任务上下文恢复和回环 OTLP。双 JVM 候选制品探针向同一采集端发送了 Feign 和异步 Dubbo 两条链路，每条链路分别覆盖成功、失败和未采样。解码确认四条已采样链路各有三个 Span，未采样链路无 Span，父子关系、错误状态与服务身份符合预期。
+
+- 仓库完整门禁中，文档、发布模型、发布契约、隔离发布消费者和签名检查通过。修正 Dubbo 测试的 Spotless 格式后，重跑 `bash scripts/engineering.sh java`，全仓测试、覆盖率和 PMD/CPD 报告核验通过。
+- 本地接收端验证了 OTLP 报文解码、地址编码保留、慢响应下的发送时限，以及重复关闭时的发送次数。真实 Tomcat 入口验收覆盖 Callable/DeferredResult 异常和超时、ERROR 重派发、客户端断开和请求身份恢复。
+- 当前验证对应本地候选版本 `2.4.1-SNAPSHOT`，远程 CI 和发布后验收待执行。
 
 | 交付项 | 状态 | 验证命令及结果 | 遗留风险 | 风险接受 |
 |---|---|---|---|---|
