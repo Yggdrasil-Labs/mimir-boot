@@ -1,5 +1,52 @@
 # Changelog
 
+## [2.5.0](https://github.com/Yggdrasil-Labs/mimir-boot/compare/v2.4.0...v2.5.0) (2026-12-14)
+
+
+### ✨ Features
+
+* **dubbo:** 追踪集群调用与提供端异步终态 ([4cfe2be](https://github.com/Yggdrasil-Labs/mimir-boot/commit/4cfe2bec5c86ae4363ea6a26a3fc1be227648d03))
+* **feign:** 按实际发送追踪调用并保留既有治理 ([660ea49](https://github.com/Yggdrasil-Labs/mimir-boot/commit/660ea49d81d82a26a70f7933f4de8c3e1bfa88fe))
+* **rpc-core:** 增加协议追踪策略与调用句柄 ([20b2e08](https://github.com/Yggdrasil-Labs/mimir-boot/commit/20b2e08316fba3a51dfd903c57f8b8b61a7f04e0))
+* **tracing:** 接入 MVC、Feign、Dubbo 与异步任务追踪，支持 OTLP 导出 ([#360](https://github.com/Yggdrasil-Labs/mimir-boot/issues/360)) ([f6638ca](https://github.com/Yggdrasil-Labs/mimir-boot/commit/f6638ca1bc28e7a1e757527945e581e00edd7976))
+* **tracing:** 接入分布式追踪与 OTLP 导出 ([74c5efe](https://github.com/Yggdrasil-Labs/mimir-boot/commit/74c5efe996f2122389df4cff160ac5023bef4c78))
+* **tracing:** 新增链路追踪 Starter 与 OTLP 启动校验 ([e0852a3](https://github.com/Yggdrasil-Labs/mimir-boot/commit/e0852a3ba98a32c791433cebaf082caffd9863d3))
+* **web:** 为请求身份和日志上下文增加追踪扩展点 ([241e3f8](https://github.com/Yggdrasil-Labs/mimir-boot/commit/241e3f88fd180f3c21bbaf716712ccfb738f0e85))
+
+
+### 🐛 Bug Fixes
+
+* **rpc:** 使用单调时钟计算调用耗时 ([b671d5a](https://github.com/Yggdrasil-Labs/mimir-boot/commit/b671d5adb240532ab0c81cec9b68c5c7fcdc64c9))
+* **test:** 消除时间相关测试的偶发失败 ([e101bff](https://github.com/Yggdrasil-Labs/mimir-boot/commit/e101bffc24bbaa5a0ca5c5b638ac86c47f4d11fe))
+* **tooling:** 使用单调时钟控制进程退出等待 ([dd1b061](https://github.com/Yggdrasil-Labs/mimir-boot/commit/dd1b0614c7be00928ea68573e6bafd8b39769b7e))
+* **tracing:** 修复链路追踪可靠性问题并补充 PMD 规则 ([5c56383](https://github.com/Yggdrasil-Labs/mimir-boot/commit/5c563837378e2f6387983a0f03c6c19ba18c986c))
+* 消除时间相关测试偶发失败并修正耗时计量 ([#355](https://github.com/Yggdrasil-Labs/mimir-boot/issues/355)) ([0c554b4](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0c554b4aaa2dd52fb01128868ae8620349526889))
+
+
+### 📝 Documentation
+
+* **tracing:** 更新架构导航与版本验收记录 ([275d3ca](https://github.com/Yggdrasil-Labs/mimir-boot/commit/275d3ca95bd033f1869cecdca20810c91a9a92cc))
+* **v2.4.0:** 归档版本文档并保留专项验收追踪 ([74689ee](https://github.com/Yggdrasil-Labs/mimir-boot/commit/74689ee0588ba207d7e51b1f894f999a6b62413c))
+* **v2.5.0:** 记录分布式链路追踪方案 ([53b64c7](https://github.com/Yggdrasil-Labs/mimir-boot/commit/53b64c71d7d87031d0aed4451a0cbde29fd88195))
+
+
+### 🔨 Build System
+
+* **quality:** 跳过已缓存快照依赖的更新检查 ([d2e55d3](https://github.com/Yggdrasil-Labs/mimir-boot/commit/d2e55d364953bdbdc4d56e946a1e0d27f4254561))
+
+
+### 👷 Continuous Integration
+
+* **deps:** bump the github-actions-minor-patch group with 2 updates ([#344](https://github.com/Yggdrasil-Labs/mimir-boot/issues/344)) ([0d641c5](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0d641c59aa02ff4be614851c6de3206b6eee4585))
+
+
+### 🔧 Miscellaneous Chores
+
+* bump version to 2.4.1-SNAPSHOT for next development cycle ([2f54ff2](https://github.com/Yggdrasil-Labs/mimir-boot/commit/2f54ff20e37b1c79aa39008718f6cbe5f9de8df0))
+* bump version to 2.4.1-SNAPSHOT for next development cycle ([c7457e1](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c7457e1c1cd13a73945514bd2287b70311fabc92))
+* **deps:** bump org.apache.commons:commons-lang3 from 3.21.0 to 3.22.0 ([#347](https://github.com/Yggdrasil-Labs/mimir-boot/issues/347)) ([c97cf6b](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c97cf6be47b4edc55490a4cd43c9f2367a42ad9f))
+* **main:** release 2.4.0 ([#343](https://github.com/Yggdrasil-Labs/mimir-boot/issues/343)) ([e000e3a](https://github.com/Yggdrasil-Labs/mimir-boot/commit/e000e3ae46d710209dc07f44c718e0401d9b62e1))
+
 ## [2.4.0](https://github.com/Yggdrasil-Labs/mimir-boot/compare/v2.3.0...v2.4.0) (2026-11-19)
 
 
