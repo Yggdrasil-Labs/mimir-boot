@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,6 +70,35 @@ class DubboAutoConfigurationTest {
         assertNotNull(holder);
         assertFalse(holder.getProperties().isEnabled());
         assertFalse(holder.getProperties().isContextPropagationEnabled());
+    }
+
+    @Test
+    void crossThreadDestroyOnlyClearsSnapshotOwnedByThatConfiguration() throws Exception {
+        configuration.rpcDubboSupportHolder(properties, hookChain, tracerBridge);
+        RpcDubboSupportHolder.Snapshot first = RpcDubboSupportHolder.current();
+        new DubboAutoConfiguration().destroy();
+        assertThat(RpcDubboSupportHolder.current()).isSameAs(first);
+
+        DubboAutoConfiguration second = new DubboAutoConfiguration();
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            worker.submit(
+                            () ->
+                                    second.rpcDubboSupportHolder(
+                                            new DubboProperties(), hookChain, tracerBridge))
+                    .get(5, TimeUnit.SECONDS);
+            RpcDubboSupportHolder.Snapshot latest = RpcDubboSupportHolder.current();
+            assertThat(latest).isNotSameAs(first);
+            worker.submit(configuration::destroy).get(5, TimeUnit.SECONDS);
+            assertThat(RpcDubboSupportHolder.current()).isSameAs(latest);
+            second.destroy();
+            assertThat(RpcDubboSupportHolder.current().properties()).isNull();
+            configuration.destroy();
+            assertThat(RpcDubboSupportHolder.current().properties()).isNull();
+        } finally {
+            worker.shutdownNow();
+            second.destroy();
+        }
     }
 
     @Test

@@ -16,8 +16,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 import com.yggdrasil.labs.common.constant.CommonConstants;
 import com.yggdrasil.labs.common.response.R;
 import com.yggdrasil.labs.web.config.WebProperties;
+import com.yggdrasil.labs.web.tracing.WebTraceIdentity;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -35,10 +35,19 @@ import lombok.extern.slf4j.Slf4j;
  * @since 1.0.0
  */
 @Slf4j
-@RequiredArgsConstructor
 public class ResponseBodyEnhancer implements ResponseBodyAdvice<R<?>> {
 
     private final WebProperties webProperties;
+    private final WebTraceIdentity traceIdentity;
+
+    public ResponseBodyEnhancer(WebProperties webProperties) {
+        this(webProperties, null);
+    }
+
+    public ResponseBodyEnhancer(WebProperties webProperties, WebTraceIdentity traceIdentity) {
+        this.webProperties = webProperties;
+        this.traceIdentity = traceIdentity;
+    }
 
     /**
      * 判断是否支持增强
@@ -148,13 +157,18 @@ public class ResponseBodyEnhancer implements ResponseBodyAdvice<R<?>> {
     }
 
     /**
-     * 从 MDC 获取 traceId
+     * 获取当前请求的 traceId。
      *
-     * <p>优先从 MDC 的 traceId 获取，如果不存在则尝试从 requestId 获取
+     * <p>启用 {@link WebTraceIdentity} 时仅使用其返回的真实 traceId（被谓词拒绝时返回 {@code null}，不得以 {@code requestId}
+     * 冒充）；未安装该策略时兼容旧模式，依次从 MDC 的 {@code traceId} 与 {@code requestId} 获取。
      *
      * @return traceId
      */
     private String getTraceId() {
+        if (traceIdentity != null) {
+            return traceIdentity.currentTraceId().orElse(null);
+        }
+
         // 优先从 MDC 的 traceId 获取（Micrometer Tracing 自动注入）
         String traceId = org.slf4j.MDC.get(CommonConstants.TRACE_ID);
         if (traceId != null && !traceId.isEmpty()) {

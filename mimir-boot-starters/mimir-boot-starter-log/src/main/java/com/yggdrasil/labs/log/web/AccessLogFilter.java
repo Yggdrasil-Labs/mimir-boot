@@ -47,13 +47,22 @@ public class AccessLogFilter implements Filter {
     private static final String SLOW_ENDPOINT_SUFFIX = " [慢接口]";
     private static final String LIFECYCLE_ATTRIBUTE =
             AccessLogFilter.class.getName() + ".lifecycle";
+    private static final String COMPLETED = "COMPLETED";
+    private static final String ERROR = "ERROR";
     private static final String REGISTRATION_ERROR = "REGISTRATION_ERROR";
     private static final String ASYNC_ALREADY_COMPLETED = "ASYNC_ALREADY_COMPLETED";
+    private final AccessLogContext context;
     private final long slowThresholdMs;
     private final List<String> excludePaths;
     private final PathMatcher pathMatcher;
 
     public AccessLogFilter(long slowThresholdMs, List<String> excludePaths) {
+        this(slowThresholdMs, excludePaths, null);
+    }
+
+    public AccessLogFilter(
+            long slowThresholdMs, List<String> excludePaths, AccessLogContext context) {
+        this.context = context;
         this.slowThresholdMs = slowThresholdMs;
         this.excludePaths = excludePaths != null ? excludePaths : List.of();
         this.pathMatcher = new AntPathMatcher();
@@ -73,17 +82,22 @@ public class AccessLogFilter implements Filter {
             chain.doFilter(request, httpResponse);
             async = httpRequest.isAsyncStarted();
             if (async) {
-                lifecycle.registerCurrentContext(httpRequest);
+                if (lifecycle.containerManaged) {
+                    lifecycle.registerDeferredAsyncObserver(httpRequest);
+                } else {
+                    lifecycle.registerCurrentContext(httpRequest);
+                }
             }
         } catch (IOException | ServletException | RuntimeException | Error e) {
             failure = e;
+            lifecycle.failure.set(new TerminalState(ERROR, e.getClass().getName()));
             throw e;
         } finally {
-            if (!async) {
+            if (!async && !lifecycle.containerManaged) {
                 lifecycle.terminate(
                         httpResponse,
                         -1,
-                        failure == null ? "COMPLETED" : "ERROR",
+                        failure == null ? COMPLETED : ERROR,
                         failure == null ? "-" : failure.getClass().getName());
             }
         }
@@ -97,12 +111,19 @@ public class AccessLogFilter implements Filter {
         }
         RequestLifecycle lifecycle = new RequestLifecycle(request, response);
         request.setAttribute(LIFECYCLE_ATTRIBUTE, lifecycle);
+        lifecycle.bindContainerCompletion();
         return lifecycle;
     }
 
     private final class RequestLifecycle {
         private final HttpServletRequest request;
         private final HttpServletResponse response;
+        private final AccessLogContext.RunnableScope logScope;
+        private final Object deferredAsyncLock = new Object();
+        private AsyncContext activeDeferredContext;
+        private volatile boolean containerManaged;
+        private final AtomicReference<TerminalState> failure = new AtomicReference<>();
+        private final AtomicReference<TerminalState> deferredTerminal = new AtomicReference<>();
         private final long startNanos = System.nanoTime();
         private final AtomicReference<LifecycleState> state =
                 new AtomicReference<>(LifecycleState.initial());
@@ -111,7 +132,7 @@ public class AccessLogFilter implements Filter {
             return new AsyncListener() {
                 @Override
                 public void onComplete(AsyncEvent event) {
-                    safeTerminate(event, registrationGeneration, "COMPLETED", "-");
+                    safeTerminate(event, registrationGeneration, COMPLETED, "-");
                 }
 
                 @Override
@@ -125,7 +146,7 @@ public class AccessLogFilter implements Filter {
                     safeTerminate(
                             event,
                             registrationGeneration,
-                            "ERROR",
+                            ERROR,
                             failure == null
                                     ? "ASYNC_ERROR_WITHOUT_THROWABLE"
                                     : failure.getClass().getName());
@@ -149,6 +170,122 @@ public class AccessLogFilter implements Filter {
         private RequestLifecycle(HttpServletRequest request, HttpServletResponse response) {
             this.request = request;
             this.response = response;
+            this.logScope = captureLogScope();
+        }
+
+        private AccessLogContext.RunnableScope captureLogScope() {
+            if (context == null) {
+                return Runnable::run;
+            }
+            try {
+                AccessLogContext.RunnableScope captured = context.capture();
+                return captured != null ? captured : Runnable::run;
+            } catch (RuntimeException e) {
+                LOGGER.debug("Failed to capture access log context", e);
+                return Runnable::run;
+            }
+        }
+
+        private void bindContainerCompletion() {
+            if (context == null) {
+                return;
+            }
+            try {
+                this.containerManaged =
+                        context.deferUntilCompletion(
+                                request,
+                                () -> {
+                                    TerminalState terminal = resolveDeferredTerminalState();
+                                    safeTerminate(
+                                            response,
+                                            -1,
+                                            terminal.outcome(),
+                                            terminal.errorType(),
+                                            true);
+                                });
+            } catch (RuntimeException e) {
+                LOGGER.debug("Failed to defer access log completion", e);
+                this.containerManaged = false;
+            }
+        }
+
+        private TerminalState resolveDeferredTerminalState() {
+            TerminalState recordedFailure = failure.get();
+            if (recordedFailure != null) {
+                return recordedFailure;
+            }
+            TerminalState observedTerminal = deferredTerminal.get();
+            if (observedTerminal != null) {
+                return observedTerminal;
+            }
+            Object errorException = request.getAttribute(RequestDispatcher.ERROR_EXCEPTION);
+            if (errorException instanceof Throwable throwable) {
+                return new TerminalState(ERROR, throwable.getClass().getName());
+            }
+            return new TerminalState(COMPLETED, "-");
+        }
+
+        @SuppressWarnings("PMD.CompareObjectsWithEquals") // 按 Servlet AsyncContext 实例跟踪当前活跃周期。
+        private void registerDeferredAsyncObserver(HttpServletRequest httpRequest) {
+            try {
+                AsyncContext asyncContext = httpRequest.getAsyncContext();
+                if (asyncContext == null || state.get().phase() == Phase.TERMINAL) {
+                    return;
+                }
+                synchronized (deferredAsyncLock) {
+                    if (activeDeferredContext == asyncContext) {
+                        return;
+                    }
+                    activeDeferredContext = asyncContext;
+                    asyncContext.addListener(deferredAsyncObserver());
+                }
+            } catch (RuntimeException e) {
+                LOGGER.debug("Failed to register deferred async observer", e);
+            }
+        }
+
+        private AsyncListener deferredAsyncObserver() {
+            return new AsyncListener() {
+                @Override
+                public void onComplete(AsyncEvent event) {
+                    // 容器终态回调负责最终输出；仅释放当前周期引用，允许后续 ERROR 页开启独立新异步周期。
+                    synchronized (deferredAsyncLock) {
+                        activeDeferredContext = null;
+                    }
+                }
+
+                @Override
+                public void onTimeout(AsyncEvent event) {
+                    deferredTerminal.set(new TerminalState("TIMEOUT", "ASYNC_TIMEOUT"));
+                }
+
+                @Override
+                public void onError(AsyncEvent event) {
+                    Throwable throwable = event.getThrowable();
+                    deferredTerminal.set(
+                            new TerminalState(
+                                    ERROR,
+                                    throwable == null
+                                            ? "ASYNC_ERROR_WITHOUT_THROWABLE"
+                                            : throwable.getClass().getName()));
+                }
+
+                @Override
+                public void onStartAsync(AsyncEvent event) {
+                    // Tomcat 在触发 onStartAsync 前已清空旧监听器且复用同一 AsyncContext 实例，须重新挂载。
+                    AsyncContext restarted = event.getAsyncContext();
+                    if (restarted != null && state.get().phase() != Phase.TERMINAL) {
+                        try {
+                            synchronized (deferredAsyncLock) {
+                                activeDeferredContext = restarted;
+                                restarted.addListener(this);
+                            }
+                        } catch (RuntimeException e) {
+                            LOGGER.debug("Failed to re-register deferred async observer", e);
+                        }
+                    }
+                }
+            };
         }
 
         private void registerCurrentContext(HttpServletRequest request) {
@@ -232,8 +369,22 @@ public class AccessLogFilter implements Filter {
                 int registrationGeneration,
                 String outcome,
                 String errorType) {
+            safeTerminate(terminalResponse, registrationGeneration, outcome, errorType, false);
+        }
+
+        private void safeTerminate(
+                HttpServletResponse terminalResponse,
+                int registrationGeneration,
+                String outcome,
+                String errorType,
+                boolean removeAttribute) {
             try {
-                terminate(terminalResponse, registrationGeneration, outcome, errorType);
+                terminate(
+                        terminalResponse,
+                        registrationGeneration,
+                        outcome,
+                        errorType,
+                        removeAttribute);
             } catch (RuntimeException e) {
                 LOGGER.warn("Failed to finalize access log lifecycle", e);
             }
@@ -337,6 +488,16 @@ public class AccessLogFilter implements Filter {
                 int registrationGeneration,
                 String outcome,
                 String errorType) {
+            terminate(
+                    terminalResponse, registrationGeneration, outcome, errorType, containerManaged);
+        }
+
+        private void terminate(
+                HttpServletResponse terminalResponse,
+                int registrationGeneration,
+                String outcome,
+                String errorType,
+                boolean removeAttribute) {
             while (true) {
                 LifecycleState current = state.get();
                 if (current.phase() == Phase.TERMINAL
@@ -346,8 +507,21 @@ public class AccessLogFilter implements Filter {
                 }
                 if (state.compareAndSet(current, current.terminal())) {
                     long duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
-                    if (shouldLogAccess(request)) {
-                        logAccess(request, terminalResponse, duration, outcome, errorType);
+                    try {
+                        if (shouldLogAccess(request)) {
+                            logScope.run(
+                                    () ->
+                                            logAccess(
+                                                    request,
+                                                    terminalResponse,
+                                                    duration,
+                                                    outcome,
+                                                    errorType));
+                        }
+                    } finally {
+                        if (removeAttribute || containerManaged) {
+                            request.removeAttribute(LIFECYCLE_ATTRIBUTE);
+                        }
                     }
                     return;
                 }

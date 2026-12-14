@@ -264,6 +264,8 @@ mimir:
 
 ### 1. Trace 拦截器
 
+以下为未开启标准调用链时的兼容行为。
+
 **功能**：
 
 - 自动生成或从请求头获取 traceId
@@ -301,6 +303,10 @@ X-Request-Id: request-123
 ```
 
 Micrometer Tracing 在 classpath 中不会禁用默认拦截器；应用如需替换行为，可声明自己的 `TraceInterceptor` Bean。
+
+同时引入 `mimir-boot-starter-tracing` 并设 `mimir.boot.tracing.enabled=true` 后，MVC 入口使用真实的 W3C trace/span 上下文，`X-Trace-Id` 和日志身份随之统一。入口 Filter 在控制器执行前处理身份，异步重派发和错误页复用同一观察，直到容器请求终态才结束。requestId 依次选合法的预设响应值、合法请求值或新生成值，并写回唯一响应头。应用谓词跳过观察时保留预设 trace 头，仍处理 requestId（`ResponseBodyEnhancer` 也不会将 `requestId` 冒充为响应体 `traceId`）；全局关闭追踪时继续沿用上述兼容行为。若应用曾自定义 `TraceInterceptor` Bean，启用真实追踪后应移除旧自定义实现或将 `ObjectProvider<WebTraceIdentity>` 传入父类构造器，避免覆写 W3C `X-Trace-Id`。
+
+此入口接管支持 Boot 管理的嵌入式 Tomcat。外置 Tomcat WAR、其他 Servlet 容器或未安装终态 Valve 时启动失败；可关闭全局追踪，或设置 `mimir.boot.web.enabled=false` 仅使用 RPC 追踪。Web 关闭时 Mimir 不写入两个身份头，应用原有 HTTP 观测继续生效。入口沿用 Boot 的 HTTP 指标名和应用观察约定；明确禁用实际入口观察名会导致接管启动失败。
 
 ### 2. Web 拦截器
 

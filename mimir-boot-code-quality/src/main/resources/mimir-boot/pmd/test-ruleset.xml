@@ -22,4 +22,36 @@
   <rule ref="category/java/errorprone.xml/EmptyCatchBlock"/>
   <!-- 检查传统 switch 分支的意外贯穿，避免遗漏 break 或 return。 -->
   <rule ref="category/java/errorprone.xml/ImplicitSwitchFallThrough"/>
+  <rule name="AvoidSelfAssertion" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请避免将同一变量同时用作实际值和预期值，验证可观察的行为。">
+    <description>检查 AssertJ 直接对同一变量做相等、不等、相同或不同实例的断言。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //MethodCall[@MethodName = ('isEqualTo', 'isNotEqualTo', 'isSameAs', 'isNotSameAs')][
+            MethodCall[pmd-java:matchesSig('org.assertj.core.api.Assertions#assertThat(_)')]
+              /ArgumentList/VariableAccess/@Name = ArgumentList/VariableAccess/@Name
+          ]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidUnrelatedObjectAssertion" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请避免将具体类型的值与 new Object() 直接作相等性断言，需验证 equals 契约时请明确调用该方法。">
+    <description>检查 AssertJ 中具体类型的实际值与新建 Object 的直接比较，保留声明为 Object 的实际值。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //MethodCall[@MethodName = ('isEqualTo', 'isNotEqualTo')][
+            MethodCall[pmd-java:matchesSig('org.assertj.core.api.Assertions#assertThat(_)')]
+              /ArgumentList/*[not(pmd-java:typeIsExactly('java.lang.Object'))]
+          ][ArgumentList/ConstructorCall/ClassType[pmd-java:typeIsExactly('java.lang.Object')]]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
 </ruleset>

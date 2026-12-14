@@ -9,8 +9,6 @@ public interface RpcTraceScope extends AutoCloseable {
 
     /** 返回无需恢复任何上下文的空作用域。 */
     static RpcTraceScope noop() {
-        return () -> {
-            // 无需恢复上下文。
-        };
+        return NoopRpcTrace.SCOPE;
     }
 }

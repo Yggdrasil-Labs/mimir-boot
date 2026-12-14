@@ -45,5 +45,6 @@
         <module>mimir-boot-starter-rpc-core</module>
         <module>mimir-boot-starter-dubbo</module>
         <module>mimir-boot-starter-feign</module>
+        <module>mimir-boot-starter-tracing</module>
     </modules>
 </project>

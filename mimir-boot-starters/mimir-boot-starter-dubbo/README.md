@@ -40,6 +40,14 @@ mimir:
 
 适配层的自动配置同时要求 `mimir.boot.rpc.core.enabled=true`（默认）且存在 `RpcHookChain`、`RpcTracerBridge` Bean；任一条件不满足时，Dubbo Filter 会直通调用，不执行上述 Hook 与上下文处理。
 
+## 标准调用链与异步边界
+
+引入 [Tracing Starter](../mimir-boot-starter-tracing/README.md) 并显式设置 `mimir.boot.tracing.enabled=true` 后，消费端在集群重试循环外为每次逻辑调用建立一个 `CLIENT` Span，覆盖 failover 重试等待与最终结果；每次实际到达提供端的尝试分别建立 `SERVER` Span，父节点均指向该 `CLIENT` Span。核心模板的 `mimir.boot.rpc.core.context-propagation-enabled` 只控制直接使用 `RpcExecutionTemplate` 时的旧 Bridge 注入；Dubbo 传播独立服从 `mimir.boot.dubbo.context-propagation-enabled`。关闭协议传播时保留治理 Hook 和应用原有的原生观察。
+
+- **异步调用与取消终态**：提供端返回 `AsyncRpcResult` / `CompletableFuture` 时在返回前释放调用线程作用域，并在实际完成线程恢复上下文后提交一次 `SERVER` 终态。消费端接口声明返回 `CompletableFuture` 时，引用代理包装器直接观察业务收到的原始 `CompletableFuture`：消费者取消该 Future 时立即按取消异常结束 `CLIENT` Span，迟到的底层回包不再改写终态；同名同步重载调用与本地 Stub 包装保持隔离。
+- **附件透传与 W3C 标准头**：标准追踪启用后，每次出站尝试统一以当前 `CLIENT` 上下文覆写 `traceparent` 与 `tracestate`，旧 Bridge 继续承担 `X-Request-Id` 等非 W3C 扩展职责。在应用未自定义 `PenetrateAttachmentSelector` 时，默认选择器自动剔除从入站 `ServerAttachment` 隐式透传的 `baggage`，保留其余业务附件、本次调用显式设置的出站 `baggage` 以及响应反向附件合并顺序；应用已注册自定义 `PenetrateAttachmentSelector` 时完全沿用应用选择策略。
+- **原生观察共存**：服务导出与引用初始化前自动将 Dubbo `ApplicationModel` 绑定到同一 Spring `ObservationRegistry`（已存在不一致注册表时启动失败）。协议追踪激活期间原生 `observationsender` / `observationreceiver` 自动退让以避免重复建 Span，包裹在原生扩展外层的应用自定义 Wrapper 与 `Listener`（含 `ListenableFilter`）回调继续保留。
+
 ## 使用示例
 
 - 自定义 Hook：同 RPC Core 示例，直接被 Filter 调用
@@ -56,9 +64,10 @@ mimir:
 
 ## 常见问题
 
-- **未生效？** 检查 `mimir.boot.dubbo.enabled`，以及 Dubbo SPI 文件 `META-INF/dubbo/org.apache.dubbo.rpc.Filter`
+- **未生效？** 检查 `mimir.boot.dubbo.enabled`、`mimir.boot.dubbo.context-propagation-enabled`，以及 Dubbo SPI 资源（`META-INF/dubbo/` 下的 `Filter`、`ClusterFilter`、`ProxyFactory`、`PenetrateAttachmentSelector`）
 
 ## 相关文档
 
-- RPC 核心：`mimir-boot-starter-rpc-core`
-- Feign 接入：`mimir-boot-starter-feign`
+- RPC 核心：[`mimir-boot-starter-rpc-core`](../mimir-boot-starter-rpc-core/README.md)
+- Feign 接入：[`mimir-boot-starter-feign`](../mimir-boot-starter-feign/README.md)
+- 链路追踪：[`mimir-boot-starter-tracing`](../mimir-boot-starter-tracing/README.md)

@@ -708,6 +708,7 @@ ThreadPoolTaskExecutorCustomizer mdcAwareCustomizer(ObjectProvider<TaskDecorator
 - 虚拟线程模式（`spring.threads.virtual.enabled=true`）下不自动接入，启动日志输出一条 INFO。原生 `Thread`、调度任务、自定义 `AsyncConfigurer` 或具名 `@Async` 执行器不会自动传播。
 - 自动接入只作用于 `applicationTaskExecutor` 这一个 Bean；注入 Boot 的 Builder 自建线程池（包括显式设置 `taskDecorator`）不受影响，需要传播时请自行 `MdcTasks.compose`。选定一种接入方式后不要再对同一任务重复 `wrap`；同一包装任务重复执行会重用最初捕获的快照。
 - 只传播 MDC，不创建或恢复 tracing Span；MDC 的实际行为取决于所用日志后端的实现。
+- 同时引入 [Tracing Starter](../mimir-boot-starter-tracing/README.md) 并设置 `mimir.boot.tracing.enabled=true` 时，Boot 默认平台执行器由 `TracingTasks` 统一接管并组合追踪身份（同时开启 `mimir.boot.log.mdc.enabled=true` 时自动保留全 MDC 外层），原 `MdcTaskExecutionAutoConfiguration` 自动退让；自建线程池或定制器请使用注入的 `TracingTasks.wrap` / `TracingTasks.compose`。
 
 **扩展方向**：
 

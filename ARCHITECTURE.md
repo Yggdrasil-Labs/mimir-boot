@@ -32,7 +32,8 @@ mimir-boot/
     ├── mimir-boot-starter-test/               #   测试支持（测试基类与工具）
     ├── mimir-boot-starter-rpc-core/           #   RPC 通用治理核心（Dubbo/Feign 通用能力）
     ├── mimir-boot-starter-dubbo/              #   Dubbo 专用治理
-    └── mimir-boot-starter-feign/              #   Feign 专用治理
+    ├── mimir-boot-starter-feign/              #   Feign 专用治理
+    └── mimir-boot-starter-tracing/            #   链路追踪与 OTLP 导出
 ```
 
 ## 分层模型
@@ -54,6 +55,7 @@ graph TD
         RPCCore[starter-rpc-core]
         Dubbo[starter-dubbo]
         Feign[starter-feign]
+        Tracing[starter-tracing]
     end
 
     Log --> Common[mimir-boot-common<br/>基础模型与规范]
@@ -66,6 +68,9 @@ graph TD
     RPCCore --> Common
     Dubbo --> RPCCore
     Feign --> RPCCore
+    Tracing -. 可选适配 .-> Web
+    Tracing -. 可选适配 .-> Log
+    Tracing -. 可选适配 .-> RPCCore
 
     Parent -.管理版本.-> BOM
     Parent -.构建插件.-> Quality[mimir-boot-code-quality<br/>规则与插件描述符]
@@ -115,6 +120,7 @@ graph TD
 | `starter-rpc-core` | RPC 通用治理核心：Dubbo/Feign 共享的治理抽象 | common |
 | `starter-dubbo` | Dubbo 专用治理与增强 | starter-rpc-core |
 | `starter-feign` | Feign 专用治理与增强 | starter-rpc-core |
+| `starter-tracing` | 链路追踪、上下文传播与 OTLP 导出 | Micrometer Observation、OpenTelemetry trace SDK，可选 Web、Log 和 RPC Core |
 
 ## 关键架构决策
 

@@ -12,6 +12,7 @@ import org.apache.dubbo.rpc.Invocation;
 import org.apache.dubbo.rpc.Invoker;
 import org.apache.dubbo.rpc.Result;
 import org.apache.dubbo.rpc.RpcException;
+import org.apache.dubbo.rpc.RpcInvocation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,10 +21,12 @@ import com.yggdrasil.labs.rpc.core.context.RpcCallMetadata;
 import com.yggdrasil.labs.rpc.core.context.RpcCallResult;
 import com.yggdrasil.labs.rpc.core.hook.RpcAsyncHookInvocation;
 import com.yggdrasil.labs.rpc.core.hook.RpcHookChain;
+import com.yggdrasil.labs.rpc.core.tracing.MdcRpcTracerBridge;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTraceScope;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracerBridge;
 import com.yggdrasil.labs.rpc.dubbo.config.DubboProperties;
 import com.yggdrasil.labs.rpc.dubbo.support.RpcDubboSupportHolder;
+import com.yggdrasil.labs.rpc.dubbo.tracing.DubboTraceCall;
 
 /** 将 Dubbo 调用接入统一 Hook 生命周期与线程追踪作用域。 */
 @Activate(group = {CommonConstants.CONSUMER, CommonConstants.PROVIDER})
@@ -50,16 +53,12 @@ public class RpcDubboFilter implements Filter {
             return invoker.invoke(invocation);
         }
 
-        Map<String, String> attachments = copyAttachments(invocation.getObjectAttachments());
+        boolean providerSide = isProviderSide(invoker);
+        DubboTraceCall tracingCall = resolveTraceCall(support, invocation, providerSide);
 
-        RpcCallMetadata metadata =
-                RpcCallMetadata.builder()
-                        .service(invoker.getInterface().getName())
-                        .method(invocation.getMethodName())
-                        .protocol(invoker.getUrl().getProtocol())
-                        .target(invoker.getUrl().getAddress())
-                        .attachments(attachments)
-                        .build();
+        Map<String, String> attachments = copyAttachments(snapshotAttachments(invocation));
+
+        RpcCallMetadata metadata = buildMetadata(invoker, invocation, attachments);
         RpcCallContext context = RpcCallContext.create(metadata);
 
         if (LOGGER.isDebugEnabled()) {
@@ -74,39 +73,52 @@ public class RpcDubboFilter implements Filter {
 
         long startNanos = System.nanoTime();
         RpcTraceScope traceScope = RpcTraceScope.noop();
+        RpcTraceScope bridgeScope = RpcTraceScope.noop();
         Throwable primaryFailure = null;
-        boolean providerSide =
-                CommonConstants.PROVIDER_SIDE.equals(
-                        invoker.getUrl().getParameter(CommonConstants.SIDE_KEY));
+        boolean providerBridgePropagation = useProviderBridge(support, providerSide);
+        Map<String, String> bridgeAttachments =
+                support.tracingEnabled() ? withoutTraceContext(attachments) : attachments;
 
         try {
             RpcAsyncHookInvocation hookInvocation = hookChain.openAsync(context);
             boolean asyncInvocation = false;
             try {
-                if (properties.isContextPropagationEnabled() && providerSide) {
+                if (providerBridgePropagation) {
                     RpcTraceScope extractedScope =
-                            tracerBridge.extractScope(
-                                    context, attachments == null ? Map.of() : attachments);
-                    traceScope = extractedScope == null ? RpcTraceScope.noop() : extractedScope;
+                            tracerBridge.extractScope(context, bridgeAttachments);
+                    bridgeScope = extractedScope == null ? RpcTraceScope.noop() : extractedScope;
+                }
+                if (tracingCall != null) {
+                    // 自定义 Bridge 先安装业务上下文，标准追踪随后覆盖 Trace/Span 身份并保留自定义 requestId。
+                    traceScope = tracingCall.openScope(providerSide && !providerBridgePropagation);
                 }
                 hookInvocation.before();
 
-                injectContext(properties, providerSide, tracerBridge, context, invocation);
+                injectContext(
+                        properties,
+                        providerSide,
+                        support.tracingEnabled(),
+                        tracerBridge,
+                        context,
+                        invocation);
 
                 Result result = invoker.invoke(invocation);
                 if (result instanceof AsyncRpcResult) {
                     closeScope(traceScope, null);
                     traceScope = RpcTraceScope.noop();
+                    closeScope(bridgeScope, null);
+                    bridgeScope = RpcTraceScope.noop();
                     registerAsyncCompletion(
                             result,
                             hookInvocation,
                             metadata,
                             startNanos,
-                            properties,
                             providerSide,
+                            providerBridgePropagation,
                             tracerBridge,
                             context,
-                            attachments);
+                            bridgeAttachments,
+                            tracingCall);
                     asyncInvocation = true;
                 } else {
                     primaryFailure = resolveFailure(result, null);
@@ -124,7 +136,34 @@ public class RpcDubboFilter implements Filter {
             }
         } finally {
             closeScope(traceScope, primaryFailure);
+            closeScope(bridgeScope, primaryFailure);
         }
+    }
+
+    private static boolean useProviderBridge(
+            RpcDubboSupportHolder.Snapshot support, boolean providerSide) {
+        return providerSide
+                && support.properties().isContextPropagationEnabled()
+                && (!support.tracingEnabled()
+                        || support.tracerBridge().getClass() != MdcRpcTracerBridge.class);
+    }
+
+    private DubboTraceCall resolveTraceCall(
+            RpcDubboSupportHolder.Snapshot support, Invocation invocation, boolean providerSide) {
+        if (!support.tracingEnabled()) {
+            return null;
+        }
+        if (providerSide) {
+            return invocation.get(RpcDubboProviderTracingFilter.class)
+                            instanceof DubboTraceCall serverCall
+                    ? serverCall
+                    : null;
+        }
+        if (invocation.get(DubboTraceCall.class) instanceof DubboTraceCall clientCall) {
+            clientCall.inject(invocation);
+            return clientCall;
+        }
+        return null;
     }
 
     private void logBypass(Invoker<?> invoker, Invocation invocation, String reason) {
@@ -132,9 +171,32 @@ public class RpcDubboFilter implements Filter {
             LOGGER.debug(
                     "RpcDubboFilter: {} for service={}, method={}",
                     reason,
-                    invoker.getInterface().getName(),
+                    serviceName(invoker),
                     invocation.getMethodName());
         }
+    }
+
+    private static boolean isProviderSide(Invoker<?> invoker) {
+        var url = invoker.getUrl();
+        return url != null
+                && CommonConstants.PROVIDER_SIDE.equals(url.getParameter(CommonConstants.SIDE_KEY));
+    }
+
+    private static String serviceName(Invoker<?> invoker) {
+        Class<?> serviceType = invoker.getInterface();
+        return serviceType == null ? "unknown" : serviceType.getName();
+    }
+
+    private static RpcCallMetadata buildMetadata(
+            Invoker<?> invoker, Invocation invocation, Map<String, String> attachments) {
+        var url = invoker.getUrl();
+        return RpcCallMetadata.builder()
+                .service(serviceName(invoker))
+                .method(invocation.getMethodName())
+                .protocol(url == null ? null : url.getProtocol())
+                .target(url == null ? null : url.getAddress())
+                .attachments(attachments)
+                .build();
     }
 
     private boolean isUninitialized(
@@ -145,6 +207,7 @@ public class RpcDubboFilter implements Filter {
     private void injectContext(
             DubboProperties properties,
             boolean providerSide,
+            boolean tracingEnabled,
             RpcTracerBridge tracerBridge,
             RpcCallContext context,
             Invocation invocation) {
@@ -156,7 +219,14 @@ public class RpcDubboFilter implements Filter {
                             "RpcDubboFilter: Injecting context propagation headers: {}",
                             injected.keySet());
                 }
-                injected.forEach(invocation::setAttachment);
+                injected.forEach(
+                        (key, value) -> {
+                            if (!tracingEnabled
+                                    || !("traceparent".equalsIgnoreCase(key)
+                                            || "tracestate".equalsIgnoreCase(key))) {
+                                invocation.setAttachment(key, value);
+                            }
+                        });
             }
         }
     }
@@ -166,23 +236,32 @@ public class RpcDubboFilter implements Filter {
             RpcAsyncHookInvocation hookInvocation,
             RpcCallMetadata metadata,
             long startNanos,
-            DubboProperties properties,
             boolean providerSide,
+            boolean providerBridgePropagation,
             RpcTracerBridge tracerBridge,
             RpcCallContext context,
-            Map<String, String> attachments) {
+            Map<String, String> attachments,
+            DubboTraceCall tracingCall) {
         result.whenCompleteWithContext(
                 (completedResult, throwable) -> {
                     RpcTraceScope completionScope = RpcTraceScope.noop();
+                    RpcTraceScope bridgeCompletionScope = RpcTraceScope.noop();
                     try {
-                        if (properties.isContextPropagationEnabled() && providerSide) {
-                            completionScope =
+                        if (providerBridgePropagation) {
+                            bridgeCompletionScope =
                                     extractCompletionScope(tracerBridge, context, attachments);
+                        }
+                        if (tracingCall != null) {
+                            completionScope =
+                                    tracingCall.openScope(
+                                            providerSide && !providerBridgePropagation);
                         }
                         completeCall(
                                 hookInvocation, metadata, startNanos, completedResult, throwable);
                     } finally {
                         closeScope(completionScope, resolveFailure(completedResult, throwable));
+                        closeScope(
+                                bridgeCompletionScope, resolveFailure(completedResult, throwable));
                         hookInvocation.completeWithoutResult();
                     }
                 });
@@ -278,6 +357,13 @@ public class RpcDubboFilter implements Filter {
         }
     }
 
+    private Map<String, Object> snapshotAttachments(Invocation invocation) {
+        if (invocation instanceof RpcInvocation rpcInvocation) {
+            return rpcInvocation.copyObjectAttachments();
+        }
+        return invocation.getObjectAttachments();
+    }
+
     private Map<String, String> copyAttachments(Map<String, Object> source) {
         if (source == null) {
             return Map.of();
@@ -285,6 +371,16 @@ public class RpcDubboFilter implements Filter {
         Map<String, String> copied = new LinkedHashMap<>();
         source.forEach(
                 (key, value) -> copied.put(key, value == null ? null : String.valueOf(value)));
+        return copied;
+    }
+
+    private Map<String, String> withoutTraceContext(Map<String, String> source) {
+        Map<String, String> copied = new LinkedHashMap<>(source);
+        copied.keySet()
+                .removeIf(
+                        key ->
+                                "traceparent".equalsIgnoreCase(key)
+                                        || "tracestate".equalsIgnoreCase(key));
         return copied;
     }
 }

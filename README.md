@@ -38,6 +38,7 @@
 | [`mimir-boot-bom`](mimir-boot-bom/README.md) | 依赖版本统一管理（BOM） |
 | [`mimir-boot-common`](mimir-boot-common/README.md) | 公共模型与工具类 |
 | [`mimir-boot-starter-log`](mimir-boot-starters/mimir-boot-starter-log/README.md) | 日志启动器（Logback + 脱敏 + 访问日志） |
+| [`mimir-boot-starter-tracing`](mimir-boot-starters/mimir-boot-starter-tracing/README.md) | 可选的链路追踪、上下文传播与 OTLP 导出 |
 | [`mimir-boot-starter-exception`](mimir-boot-starters/mimir-boot-starter-exception/README.md) | 异常处理启动器（全局异常处理、统一响应） |
 | [`mimir-boot-starter-web`](mimir-boot-starters/mimir-boot-starter-web/README.md) | Web 层启动器（CORS、Trace、响应增强） |
 | [`mimir-boot-starter-mybatis`](mimir-boot-starters/mimir-boot-starter-mybatis/README.md) | MyBatis 启动器（分页、审计、加密字段） |

@@ -1,0 +1,7 @@
+com.yggdrasil.labs.tracing.config.TracingAutoConfiguration
+com.yggdrasil.labs.tracing.config.TracingBootExporterAutoConfiguration
+com.yggdrasil.labs.tracing.config.TracingPipelineAutoConfiguration
+com.yggdrasil.labs.tracing.config.TracingRpcAutoConfiguration
+com.yggdrasil.labs.tracing.config.TracingTaskBeansAutoConfiguration
+com.yggdrasil.labs.tracing.task.TracingTaskExecutionAutoConfiguration
+com.yggdrasil.labs.tracing.web.TracingWebAutoConfiguration

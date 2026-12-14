@@ -1,0 +1,9 @@
+{
+  "properties": [
+    {
+      "name": "mimir.boot.tracing.export.endpoint",
+      "type": "java.lang.String",
+      "description": "完整的 traces 接收地址，仅在开启导出时绑定并校验。"
+    }
+  ]
+}

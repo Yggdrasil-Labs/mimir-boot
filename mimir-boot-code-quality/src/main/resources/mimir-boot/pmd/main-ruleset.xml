@@ -109,4 +109,52 @@
   <rule ref="category/java/design.xml/UselessOverridingMethod"/>
   <!-- 检查不安全的双重检查锁定，避免其他线程读取尚未完成初始化的对象。 -->
   <rule ref="category/java/multithreading.xml/DoubleCheckedLocking"/>
+  <rule name="AvoidVolatileReference" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请明确引用及其内部状态的并发访问策略，按需使用不可变快照、原子操作或专用锁。">
+    <description>检查 volatile 数组和对象引用，排除基本类型、字符串与基本类型包装类。引用可见性不能保证对象内部的复合操作安全。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //FieldDeclaration[ModifierList[@ExplicitModifiers = 'volatile']]
+            [ArrayType or ClassType[not(@SimpleName = (
+              'String', 'Boolean', 'Byte', 'Character', 'Short', 'Integer', 'Long', 'Float', 'Double'
+            ))]]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidParameterMonitor" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请勿直接在方法或构造器入参上加锁，避免与调用方共用监视器。">
+    <description>识别以当前方法或构造器形参本身为监视器的同步块。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //SynchronizedStatement[
+            VariableAccess/@Name = ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration][1]
+              /FormalParameters/FormalParameter/VariableId/@Name
+          ]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidClassNameComparison" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请按类型判断实例或比较 Class 对象，避免通过类名字符串判断类型。">
+    <description>检查 Class.getName() 与字符串字面量双向直接调用 equals 的比较，排除普通对象的同名方法。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //MethodCall[@MethodName = 'equals'][
+            (MethodCall[pmd-java:matchesSig('java.lang.Class#getName()')] and ArgumentList/StringLiteral)
+            or (StringLiteral and ArgumentList/MethodCall[pmd-java:matchesSig('java.lang.Class#getName()')])
+          ]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
 </ruleset>

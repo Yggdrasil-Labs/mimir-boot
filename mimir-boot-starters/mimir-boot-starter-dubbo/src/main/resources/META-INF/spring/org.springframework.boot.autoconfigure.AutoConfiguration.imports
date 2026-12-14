@@ -1,2 +1,3 @@
 com.yggdrasil.labs.rpc.dubbo.config.DubboAutoConfiguration
 
+com.yggdrasil.labs.rpc.dubbo.config.DubboTracingRegistryConfiguration

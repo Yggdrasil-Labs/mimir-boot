@@ -1,5 +1,6 @@
 package com.yggdrasil.labs.web.config;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.Import;
 import com.yggdrasil.labs.web.advice.ResponseBodyEnhancer;
 import com.yggdrasil.labs.web.interceptor.TraceInterceptor;
 import com.yggdrasil.labs.web.interceptor.WebInterceptor;
+import com.yggdrasil.labs.web.tracing.WebTraceIdentity;
 
 /**
  * Web 层自动配置
@@ -41,10 +43,17 @@ public class WebAutoConfiguration {
      * 注册响应体增强器
      *
      * @param webProperties Web 配置属性
+     * @param identity 可选的 Web 追踪身份提供者
      * @return 响应体增强器
      */
     @Bean
     @ConditionalOnMissingBean(ResponseBodyEnhancer.class)
+    public ResponseBodyEnhancer responseBodyEnhancer(
+            WebProperties webProperties, ObjectProvider<WebTraceIdentity> identity) {
+        return new ResponseBodyEnhancer(webProperties, identity.getIfAvailable());
+    }
+
+    /** 保留直接调用配置方法的兼容入口。 */
     public ResponseBodyEnhancer responseBodyEnhancer(WebProperties webProperties) {
         return new ResponseBodyEnhancer(webProperties);
     }
@@ -66,10 +75,16 @@ public class WebAutoConfiguration {
      *
      * <p>如果应用已提供同类型 Bean，则不创建默认实现。
      *
+     * @param identity 可选的 Web 追踪身份提供者
      * @return Trace 拦截器
      */
     @Bean(name = "traceInterceptor")
     @ConditionalOnMissingBean(TraceInterceptor.class)
+    public TraceInterceptor traceInterceptor(ObjectProvider<WebTraceIdentity> identity) {
+        return new TraceInterceptor(identity.getIfAvailable());
+    }
+
+    /** 保留直接调用配置方法的兼容入口。 */
     public TraceInterceptor traceInterceptor() {
         return new TraceInterceptor();
     }
