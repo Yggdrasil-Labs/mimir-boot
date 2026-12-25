@@ -157,4 +157,41 @@
       </property>
     </properties>
   </rule>
+  <rule name="AvoidWallClockElapsedTime" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请勿使用 System.currentTimeMillis() 计算耗时或超时截止时间，系统校时会引发负值或偏差；请改用 System.nanoTime() 配合 TimeUnit.NANOSECONDS.toMillis(...) 或 Duration.ofNanos(...)。">
+    <description>检查 System.currentTimeMillis() 参与加减运算的表达式，避免误用墙钟计算耗时或超时。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //InfixExpression[@Operator = ('-', '+')][
+            .//MethodCall[pmd-java:matchesSig('java.lang.System#currentTimeMillis()')]
+          ]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidDirectMdcMutation" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请勿在业务或编排代码中直接修改 SLF4J MDC，避免异常路径或异步线程残留串用；请改用 com.yggdrasil.labs.common.util.MdcScope（配合 try-with-resources 自动恢复）。">
+    <description>检查直接调用 org.slf4j.MDC 的 put、remove、clear 或 setContextMap 写方法，保留只读读取及底层封装的显式豁免。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //MethodCall[
+            pmd-java:matchesSig('org.slf4j.MDC#put(_,_)')
+            or pmd-java:matchesSig('org.slf4j.MDC#remove(_)')
+            or pmd-java:matchesSig('org.slf4j.MDC#clear()')
+            or pmd-java:matchesSig('org.slf4j.MDC#setContextMap(_)')
+          ]
+          | //MethodReference[
+            @MethodName = ('put', 'remove', 'clear', 'setContextMap')
+            and TypeExpression/ClassType[pmd-java:typeIs('org.slf4j.MDC')]
+          ]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
 </ruleset>
