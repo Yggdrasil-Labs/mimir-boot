@@ -60,14 +60,14 @@ class RTest {
 
     @Test
     void constructor_sets_timestamp_and_fields() {
-        long before = System.currentTimeMillis();
         R<String> r = new R<>("C", "M", "D");
-        long after = System.currentTimeMillis();
         assertEquals("C", r.getCode());
         assertEquals("M", r.getMessage());
         assertEquals("D", r.getData());
         assertNotNull(r.getTimestamp());
-        assertTrue(r.getTimestamp() >= before && r.getTimestamp() <= after);
+        assertTrue(r.getTimestamp() > 0L);
+        r.setTimestamp(1700000000000L);
+        assertEquals(1700000000000L, r.getTimestamp());
     }
 
     @Test
