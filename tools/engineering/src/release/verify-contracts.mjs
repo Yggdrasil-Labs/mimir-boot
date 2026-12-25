@@ -428,12 +428,237 @@ async function verifyStarterInventoryContracts() {
     );
 }
 
+function parseXmlDocument(xmlText, filePath) {
+    return new DOMParser({
+        onError: (level, message) => {
+            if (level === 'error' || level === 'fatalError') throw new Error(`解析 ${filePath} 失败：${message}`);
+        },
+    }).parseFromString(xmlText, 'application/xml');
+}
+
+function childText(element, tagName, namespace) {
+    for (const child of Array.from(element.childNodes)) {
+        if (child.nodeType === 1 && child.localName === tagName && (!namespace || child.namespaceURI === namespace)) {
+            return (child.textContent || '').trim();
+        }
+    }
+    return '';
+}
+
+function resolveVersionProperty(rawVersion, properties) {
+    const match = rawVersion.match(/^\$\{([^}]+)\}$/u);
+    if (match && properties.has(match[1])) return properties.get(match[1]);
+    return rawVersion;
+}
+
+async function verifyBomCompatibilityContracts() {
+    const mavenNs = 'http://maven.apache.org/POM/4.0.0';
+    const rootPomPath = path.join(root, 'pom.xml');
+    const bomPath = path.join(root, 'mimir-boot-bom', 'pom.xml');
+    const dependabotPath = path.join(root, '.github', 'dependabot.yml');
+    const rootDoc = parseXmlDocument(await readFile(rootPomPath, 'utf8'), rootPomPath);
+    const bomDoc = parseXmlDocument(await readFile(bomPath, 'utf8'), bomPath);
+    const rootProps = new Map();
+    const rootPropsEl = rootDoc.getElementsByTagNameNS(mavenNs, 'properties')[0];
+    if (rootPropsEl) {
+        for (const node of Array.from(rootPropsEl.childNodes)) {
+            if (node.nodeType === 1 && node.localName) rootProps.set(node.localName, (node.textContent || '').trim());
+        }
+    }
+    const bomProps = new Map(rootProps);
+    const bomPropsEl = bomDoc.getElementsByTagNameNS(mavenNs, 'properties')[0];
+    if (bomPropsEl) {
+        for (const node of Array.from(bomPropsEl.childNodes)) {
+            if (node.nodeType === 1 && node.localName) bomProps.set(node.localName, (node.textContent || '').trim());
+        }
+    }
+    const management = bomDoc.getElementsByTagNameNS(mavenNs, 'dependencyManagement')[0];
+    assert.ok(management, 'mimir-boot-bom/pom.xml 缺少 <dependencyManagement>');
+    const managed = new Map();
+    for (const dep of Array.from(management.getElementsByTagNameNS(mavenNs, 'dependency'))) {
+        const groupId = childText(dep, 'groupId', mavenNs);
+        const artifactId = childText(dep, 'artifactId', mavenNs);
+        if (!groupId || !artifactId) continue;
+        const version = resolveVersionProperty(childText(dep, 'version', mavenNs), bomProps);
+        const exclusions = [];
+        for (const ex of Array.from(dep.getElementsByTagNameNS(mavenNs, 'exclusion'))) {
+            exclusions.push(`${childText(ex, 'groupId', mavenNs)}:${childText(ex, 'artifactId', mavenNs)}`);
+        }
+        managed.set(`${groupId}:${artifactId}`, { version, exclusions });
+    }
+
+    const forbiddenOverrides = [];
+    for (const coord of managed.keys()) {
+        if (coord.startsWith('org.mongodb:mongodb-driver-')
+            || coord === 'co.elastic.clients:elasticsearch-java'
+            || coord === 'org.elasticsearch.client:elasticsearch-java') {
+            forbiddenOverrides.push(coord);
+        }
+    }
+    assert.equal(
+        forbiddenOverrides.length,
+        0,
+        `mimir-boot-bom/pom.xml 不得单项覆盖已交回 Spring Boot BOM 管理的驱动/客户端族：${forbiddenOverrides.join(', ')}。请移除覆盖并交由 Spring Boot BOM 管理（见 mimir-boot-bom/README.md）。`,
+    );
+
+    const pairedFamilies = [
+        { groupId: 'com.squareup.okhttp3', artifacts: ['okhttp', 'okhttp-jvm'] },
+        { groupId: 'org.apache.poi', artifacts: ['poi', 'poi-ooxml'] },
+        { groupId: 'org.mapstruct', artifacts: ['mapstruct', 'mapstruct-processor'] },
+        { groupId: 'io.jsonwebtoken', artifacts: ['jjwt-api', 'jjwt-impl', 'jjwt-jackson'] },
+        { groupId: 'org.redisson', artifacts: ['redisson-spring-boot-starter', 'redisson-spring-data-33'] },
+    ];
+    for (const family of pairedFamilies) {
+        const entries = family.artifacts.map((artifact) => {
+            const coord = `${family.groupId}:${artifact}`;
+            const entry = managed.get(coord);
+            assert.ok(
+                entry,
+                `mimir-boot-bom/pom.xml 缺少配套坐标 ${coord}；同族坐标 [${family.artifacts.join(', ')}] 必须成套管理并保持同版（见 mimir-boot-bom/README.md）。`,
+            );
+            return { coord, version: entry.version };
+        });
+        const versions = new Set(entries.map((item) => item.version));
+        assert.equal(
+            versions.size,
+            1,
+            `mimir-boot-bom/pom.xml 配套坐标族 ${family.groupId} 版本不一致：${entries.map((i) => `${i.coord}=${i.version}`).join(', ')}。请复用同一版本属性。`,
+        );
+    }
+    const redissonStarter = managed.get('org.redisson:redisson-spring-boot-starter');
+    assert.ok(
+        redissonStarter.exclusions.includes('org.redisson:redisson-spring-data-35'),
+        'mimir-boot-bom/pom.xml 中的 org.redisson:redisson-spring-boot-starter 必须排除 org.redisson:redisson-spring-data-35，以匹配 Boot 3.3 的 Spring Data 3.3 适配器（见 mimir-boot-bom/README.md）。',
+    );
+
+    const bootVersion = rootProps.get('spring.boot.version') || '';
+    const springdocVersion = bomProps.get('springdoc.version') || '';
+    if (bootVersion.startsWith('3.3.')) {
+        assert.ok(
+            springdocVersion.startsWith('2.6.'),
+            `Spring Boot 基线为 ${bootVersion}，但 mimir-boot-bom/pom.xml 的 springdoc.version=${springdocVersion} 不是兼容的 2.6.x 系列；请恢复为 2.6.x（见 mimir-boot-bom/README.md#springdoc-与-boot-兼容边界）。`,
+        );
+        const dependabot = await readFile(dependabotPath, 'utf8');
+        assert.match(
+            dependabot,
+            /dependency-name:\s*["']org\.springdoc:springdoc-openapi-starter-webmvc-ui["'][\s\S]{0,160}version-update:semver-minor/u,
+            '.github/dependabot.yml 必须保留对 org.springdoc:springdoc-openapi-starter-webmvc-ui 的 version-update:semver-minor 忽略规则（见 mimir-boot-bom/README.md#springdoc-与-boot-兼容边界）。',
+        );
+    }
+}
+
+function parseRulesetSummary(xmlText, filePath) {
+    const doc = parseXmlDocument(xmlText, filePath);
+    const rules = Array.from(doc.getElementsByTagName('rule'));
+    const xpathNames = [];
+    for (const rule of rules) {
+        if (rule.getAttribute('class') === 'net.sourceforge.pmd.lang.rule.xpath.XPathRule') {
+            const name = rule.getAttribute('name');
+            if (name) xpathNames.push(name);
+        }
+    }
+    return { total: rules.length, xpathNames: xpathNames.sort() };
+}
+
+async function verifyCodeQualityRulesetDocsContract() {
+    const mainXmlPath = path.join(root, 'mimir-boot-code-quality/src/main/resources/mimir-boot/pmd/main-ruleset.xml');
+    const testXmlPath = path.join(root, 'mimir-boot-code-quality/src/main/resources/mimir-boot/pmd/test-ruleset.xml');
+    const readmePath = path.join(root, 'mimir-boot-code-quality/README.md');
+    const archPath = path.join(root, 'docs/design-docs/arch-code-quality-toolchain.md');
+    const mainSummary = parseRulesetSummary(await readFile(mainXmlPath, 'utf8'), mainXmlPath);
+    const testSummary = parseRulesetSummary(await readFile(testXmlPath, 'utf8'), testXmlPath);
+    const totalXPath = mainSummary.xpathNames.length + testSummary.xpathNames.length;
+    const readme = await readFile(readmePath, 'utf8');
+    const archDoc = await readFile(archPath, 'utf8');
+
+    assert.ok(
+        readme.includes(`直接定义 ${mainSummary.total} 条生产规则`),
+        `mimir-boot-code-quality/README.md 中的生产规则数与 main-ruleset.xml 不一致：应为“直接定义 ${mainSummary.total} 条生产规则”。请同步更新该文件。`,
+    );
+    assert.ok(
+        readme.includes(`启用 ${testSummary.total} 条规则`),
+        `mimir-boot-code-quality/README.md 中的测试规则数与 test-ruleset.xml 不一致：应为“启用 ${testSummary.total} 条规则”。请同步更新该文件。`,
+    );
+    const docMainXPath = Array.from(readme.matchAll(/^\|\s*主源码\s*\|\s*`([^`]+)`\s*\|/gmu), (m) => m[1]).sort();
+    const docTestXPath = Array.from(readme.matchAll(/^\|\s*测试源码\s*\|\s*`([^`]+)`\s*\|/gmu), (m) => m[1]).sort();
+    assert.deepEqual(
+        docMainXPath,
+        mainSummary.xpathNames,
+        `mimir-boot-code-quality/README.md 主源码 XPath 规则表与 main-ruleset.xml 不一致；文档=${JSON.stringify(docMainXPath)}，XML=${JSON.stringify(mainSummary.xpathNames)}。请同步更新表格。`,
+    );
+    assert.deepEqual(
+        docTestXPath,
+        testSummary.xpathNames,
+        `mimir-boot-code-quality/README.md 测试源码 XPath 规则表与 test-ruleset.xml 不一致；文档=${JSON.stringify(docTestXPath)}，XML=${JSON.stringify(testSummary.xpathNames)}。请同步更新表格。`,
+    );
+    assert.ok(
+        archDoc.includes(`主源码使用 ${mainSummary.total} 条生产规则，测试使用 ${testSummary.total} 条测试规则`),
+        `docs/design-docs/arch-code-quality-toolchain.md 规则总数与 XML 不一致：应为“主源码使用 ${mainSummary.total} 条生产规则，测试使用 ${testSummary.total} 条测试规则”。请同步更新该文件。`,
+    );
+    assert.ok(
+        archDoc.includes(`其中 ${totalXPath} 条 XPath 规则`),
+        `docs/design-docs/arch-code-quality-toolchain.md 中的 XPath 规则总数与 XML 不一致：应为“其中 ${totalXPath} 条 XPath 规则”。请同步更新该文件。`,
+    );
+}
+
+async function verifyProductionSuppressionRationale() {
+    const starterDirs = readStarterArtifacts(root).map((artifact) => path.join(root, 'mimir-boot-starters', artifact, 'src', 'main', 'java'));
+    const roots = [path.join(root, 'mimir-boot-common', 'src', 'main', 'java'), ...starterDirs];
+    const violations = [];
+    for (const srcRoot of roots) {
+        let javaFiles = [];
+        try {
+            javaFiles = (await walkFiles(srcRoot)).filter((file) => file.endsWith('.java'));
+        } catch {
+            continue;
+        }
+        for (const file of javaFiles) {
+            const relative = path.relative(root, file).replaceAll('\\', '/');
+            const lines = (await readFile(file, 'utf8')).split(/\r?\n/u);
+            for (let index = 0; index < lines.length; index += 1) {
+                if (!lines[index].includes('@SuppressWarnings')) continue;
+                let end = index;
+                let annotation = lines[index];
+                while (end < lines.length && !lines[end].includes(')')) {
+                    end += 1;
+                    if (end < lines.length) annotation += `\n${lines[end]}`;
+                }
+                const tokens = Array.from(annotation.matchAll(/"([^"]+)"/gu), (m) => m[1]);
+                const broad = tokens.filter((token) => token.toLowerCase() === 'all' || token === 'PMD');
+                if (broad.length > 0) {
+                    violations.push(`${relative}:${index + 1}: 禁止使用广谱抑制 ${JSON.stringify(broad)}，请缩小到具体规则或修复根因`);
+                    continue;
+                }
+                const requiresReason = tokens.some((token) => token.startsWith('PMD.') || token.startsWith('java:S'));
+                if (!requiresReason) continue;
+                let hasComment = annotation.includes('//') || annotation.includes('/*');
+                if (!hasComment) {
+                    let cursor = index - 1;
+                    while (cursor >= 0 && (lines[cursor].trim().startsWith('@') || lines[cursor].trim() === '')) cursor -= 1;
+                    if (cursor >= 0 && /^\/\/\s*\S+/u.test(lines[cursor].trim())) hasComment = true;
+                }
+                if (!hasComment) {
+                    violations.push(`${relative}:${index + 1}: @SuppressWarnings(${tokens.join(', ')}) 缺少原因注释`);
+                }
+            }
+        }
+    }
+    assert.equal(
+        violations.length,
+        0,
+        `生产源码存在不合规的 @SuppressWarnings 抑制：\n  - ${violations.join('\n  - ')}\n请优先修复根因；确需保留时在注解同行或紧邻上方用 // 注明原因（见 docs/standards/reliability.md）。`,
+    );
+}
+
 export async function verifyContracts() {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'mimir-release-contracts-'));
     try {
         await verifyToolsRetentionScope();
         await verifyMonotonicClockUsage();
         await verifyStarterInventoryContracts();
+        await verifyBomCompatibilityContracts();
+        await verifyCodeQualityRulesetDocsContract();
+        await verifyProductionSuppressionRationale();
         await verifyWorkflow(directory);
         await verifyArtifactLayout(directory);
         await verifyConsumerCacheFlow();
@@ -443,7 +668,7 @@ export async function verifyContracts() {
         await verifyMavenCacheFixture(directory);
         await verifyMavenRetryFixture(directory);
         await verifyPublicFixture(directory);
-        process.stdout.write('工程准入、单调时钟、Starter 清单契约、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
+        process.stdout.write('工程准入、单调时钟、Starter 清单、BOM 兼容、PMD 文档一致性、抑制理由、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

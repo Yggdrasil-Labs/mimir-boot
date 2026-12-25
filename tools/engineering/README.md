@@ -77,7 +77,7 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 | `docs --root <绝对仓库路径> --mode full --self-test` | 文档检查与工具自检 |
 | `java` | Maven 构建及测试、覆盖率报告核验 |
 | `build-model` | 所有 Reactor 模块默认场景与 `-Pmaven-central -Dgpg.skip=false` 发布场景的签名开关 |
-| `contracts` | 工程准入结构、Node 单调时钟、Starter 聚合/BOM/严格质量配置与架构测试契约、发布工作流、制品布局和本地 HTTP 故障场景 |
+| `contracts` | 工程准入结构、Node 单调时钟、Starter 清单与架构测试、BOM 兼容与配对、PMD 规则文档一致性、生产抑制理由、发布工作流、制品布局和本地 HTTP 故障场景 |
 | `consumer` | 隔离发布及下游 Parent/BOM 消费者验收 |
 | `signing --preheat` | 隔离缓存、一次性 GPG 密钥的签名验收 |
 | `public <x.y.z>` | 验证 Maven Central 根 POM、starter-web 与规则资源制品的公开 POM 坐标和 JAR |
