@@ -3,6 +3,7 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$project_root/scripts/lib/quality-snapshot.sh"
+source "$project_root/scripts/lib/worktree-lock.sh"
 mode='' source_kind='' commit='' report='' list=false
 comparison_base="${QUALITY_BASE_COMMIT:-}"
 manifest="${QUALITY_SNAPSHOT_MANIFEST:-}"
@@ -94,9 +95,7 @@ if [[ -n "$manifest" ]]; then
   if (( ${#snapshot[@]} > 4 )); then printf '%s\0' "${snapshot[@]:4}" > "$changed_file"; fi
 else
   # 同一工作树的构建不能并发 clean；不同提交的独立快照不共享此锁。
-  lock_key="$(printf '%s' "$project_root" | sha256sum | cut -d' ' -f1)"
-  exec 7>"${TMPDIR:-/tmp}/mimir-quality-worktree-$lock_key.lock"
-  flock -n 7 || fail '当前工作树正在运行另一质量检查'
+  acquire_worktree_lock "$project_root"
   effective_source=worktree; effective_commit=null
   git -C "$project_root" ls-files --cached --others --exclude-standard -z | sort -zu > "$run_directory/files.nul"
   effective_tree="worktree-$(while IFS= read -r -d '' file; do

@@ -64,7 +64,7 @@ PMD 负责注释、命名和精选坏味道，CPD 负责重复代码，ArchUnit 
 - quick 使用已准备的工程工具缓存，Java 格式检查使用 Maven offline；缺缓存时明确失败，不在 hook 中自动下载。
 - `setup-dev.sh`、`prepare`、独立 docs/Java 检查和 full 在准备工具或缺少依赖时可能联网。本地 full 是可选的提前验收，不是每次 commit/push 的额外固定步骤。
 - full 包含临时仓库中的消费者和签名验证，不向正式制品仓库发布；真实上传和公开制品检查在发布流程中进行。
-- 同一工作树避免并行构建，`clean` 会重建产物。报告存放在 `target/` 外，避免被构建清理。
+- 同一工作树通过 `scripts/lib/worktree-lock.sh` 的 `flock` 互斥锁防止 `quality`、`java`、`build-model`、`consumer`、`signing` 并发构建或清理；内部子调用自动重入。报告存放在 `target/` 外，避免被构建清理。
 - 本地默认 `RUN_SONAR=false`；CI 对 `main` push 及同仓库、作者非 Dependabot 的 PR 设置 `RUN_SONAR=true`。缺少任一 Sonar 凭据时阻断检查，不降级为跳过。fork 与 Dependabot PR 不注入这些凭据，维护者审核后须在仓库内分支重新提交 PR 获得必需的 Sonar 结果。
 - 本地上传需确认目标项目、分支和授权。每次 push 不固定要求本地 full，按改动范围、排障或受控复现需要选择性运行。
 
