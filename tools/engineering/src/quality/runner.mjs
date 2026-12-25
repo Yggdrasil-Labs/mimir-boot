@@ -504,6 +504,7 @@ export function listPlan(options) {
 }
 
 async function runQualityInternal(options) {
+    const runStarted = performance.now();
     if (!options.reportDirectory) options.reportDirectory = await mkdtemp(path.join(tmpdir(), 'mimir-quality-'));
     if (!options.report) options.report = path.join(options.reportDirectory, 'quality-report.json');
     const report = await createRunReport({
@@ -582,7 +583,7 @@ async function runQualityInternal(options) {
     if (cancellationSignal) appendCancellation(report);
     finalizeReport(report);
     report.finishedAt = new Date().toISOString();
-    report.durationMs = Date.now() - Date.parse(report.startedAt);
+    report.durationMs = Math.max(0, Math.round(performance.now() - runStarted));
     await writeReport(options.report, report);
     return report;
 }

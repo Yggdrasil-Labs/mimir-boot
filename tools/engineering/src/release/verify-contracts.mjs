@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DOMParser } from '@xmldom/xmldom';
 import { assertFixturePublishedArtifact } from './artifact-contract.mjs';
 import { copyThirdPartyMavenCache } from './maven-cache.mjs';
+import { readStarterArtifacts, renderConsumerPom, starterArtifacts } from './fixture-consumer.mjs';
 import { verifyPublic } from './public.mjs';
 import { parsePortalState } from './portal-state.mjs';
 import { runMaven as runSigningMaven } from './signing.mjs';
@@ -301,9 +303,137 @@ async function verifyPublicFixture(directory) {
     }
 }
 
+async function walkFiles(directory, { skipDirectories = new Set() } = {}) {
+    const results = [];
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            if (skipDirectories.has(entry.name)) continue;
+            results.push(...await walkFiles(path.join(directory, entry.name), { skipDirectories }));
+        } else if (entry.isFile()) {
+            results.push(path.join(directory, entry.name));
+        }
+    }
+    return results;
+}
+
+async function verifyToolsRetentionScope() {
+    const toolsDir = path.join(root, 'tools');
+    const skip = new Set(['node_modules', 'target', '.maven-node']);
+    const files = await walkFiles(toolsDir, { skipDirectories: skip });
+    const forbiddenDir = /^(?:test|tests|__tests__|spec|specs|fixtures|__fixtures__)$/iu;
+    const forbiddenFile = /(?:\.test|\.spec)\.[^./]+$/iu;
+    const violations = [];
+    for (const file of files) {
+        const relative = path.relative(root, file).replaceAll('\\', '/');
+        const segments = relative.split('/');
+        const baseName = segments.at(-1);
+        const dirSegments = segments.slice(0, -1);
+        if (forbiddenFile.test(baseName) || dirSegments.some((segment) => forbiddenDir.test(segment))) {
+            violations.push(relative);
+        }
+    }
+    assert.equal(
+        violations.length,
+        0,
+        `tools/ 目录禁止保留独立 test/spec 脚本、测试目录或专用 fixture：\n  - ${violations.join('\n  - ')}\n请将功能回归测试放入所属模块 src/test/java，临时验证脚本与 fixture 放入运行时临时目录；准入约束见 tools/engineering/README.md#保留范围。`,
+    );
+}
+
+async function verifyMonotonicClockUsage() {
+    const srcDir = path.join(root, 'tools', 'engineering', 'src');
+    const files = (await walkFiles(srcDir)).filter((file) => file.endsWith('.mjs'));
+    const wallClockArithmetic = new RegExp('Date\\.now\\(' + '\\)\\s*[+-]|[+-]\\s*Date\\.now\\(' + '\\)', 'u');
+    const violations = [];
+    for (const file of files) {
+        const relative = path.relative(root, file).replaceAll('\\', '/');
+        const lines = (await readFile(file, 'utf8')).split(/\r?\n/u);
+        for (let index = 0; index < lines.length; index += 1) {
+            const trimmed = lines[index].trim();
+            if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
+            if (wallClockArithmetic.test(trimmed)) {
+                violations.push(`${relative}:${index + 1}: ${trimmed}`);
+            }
+        }
+    }
+    assert.equal(
+        violations.length,
+        0,
+        `检测到使用墙钟 Date.now 参与耗时或超时运算：\n  - ${violations.join('\n  - ')}\n请改用 node:perf_hooks 中的 performance.now() 计算 durationMs 或超时截止时间。`,
+    );
+}
+
+async function verifyStarterInventoryContracts() {
+    const mavenNs = 'http://maven.apache.org/POM/4.0.0';
+    const declared = readStarterArtifacts(root);
+    assert.ok(declared.length > 0, 'mimir-boot-starters/pom.xml 未声明任何 Starter');
+    assert.equal(new Set(declared).size, declared.length, `mimir-boot-starters/pom.xml 存在重复模块：${declared.join(', ')}`);
+    assert.deepEqual(
+        starterArtifacts,
+        declared,
+        'fixture-consumer.mjs 导出的 starterArtifacts 必须与 mimir-boot-starters/pom.xml 的 <modules> 完全一致',
+    );
+
+    const bomPath = path.join(root, 'mimir-boot-bom', 'pom.xml');
+    const bomDoc = new DOMParser({
+        onError: (level, message) => {
+            if (level === 'error' || level === 'fatalError') throw new Error(`解析 ${bomPath} 失败：${message}`);
+        },
+    }).parseFromString(await readFile(bomPath, 'utf8'), 'application/xml');
+    const bomArtifacts = new Set();
+    const management = bomDoc.getElementsByTagNameNS(mavenNs, 'dependencyManagement')[0];
+    assert.ok(management, 'mimir-boot-bom/pom.xml 缺少 <dependencyManagement>');
+    for (const dep of Array.from(management.getElementsByTagNameNS(mavenNs, 'dependency'))) {
+        const groupId = dep.getElementsByTagNameNS(mavenNs, 'groupId')[0]?.textContent?.trim();
+        const artifactId = dep.getElementsByTagNameNS(mavenNs, 'artifactId')[0]?.textContent?.trim();
+        if (groupId === 'io.github.yggdrasil-labs' && artifactId) bomArtifacts.add(artifactId);
+    }
+    const missingInBom = ['mimir-boot-common', ...declared].filter((artifact) => !bomArtifacts.has(artifact));
+    assert.equal(
+        missingInBom.length,
+        0,
+        `以下模块未在 mimir-boot-bom/pom.xml 的 <dependencyManagement> 登记：${missingInBom.join(', ')}。请在 mimir-boot-bom/pom.xml 补齐坐标管理（见 docs/engineering/new-starter.md）。`,
+    );
+
+    for (const artifact of declared) {
+        const moduleDir = path.join(root, 'mimir-boot-starters', artifact);
+        const pomPath = path.join(moduleDir, 'pom.xml');
+        const pomText = await readFile(pomPath, 'utf8');
+        for (const requiredProp of [
+            '<pmd.failOnViolation>true</pmd.failOnViolation>',
+            '<cpd.failOnViolation>true</cpd.failOnViolation>',
+            '<pmd.skipPmdError>false</pmd.skipPmdError>',
+        ]) {
+            assert.ok(
+                pomText.includes(requiredProp),
+                `mimir-boot-starters/${artifact}/pom.xml 缺少严格质量配置 ${requiredProp}（见 docs/engineering/new-starter.md）。`,
+            );
+        }
+        const testSrcDir = path.join(moduleDir, 'src', 'test', 'java');
+        const testFiles = await walkFiles(testSrcDir);
+        assert.ok(
+            testFiles.some((file) => file.endsWith('ArchitectureTest.java')),
+            `mimir-boot-starters/${artifact}/src/test/java 缺少 *ArchitectureTest.java 依赖方向与包循环测试（见 docs/engineering/new-starter.md）。`,
+        );
+    }
+
+    const reorderedPom = renderConsumerPom('2.4.1-SNAPSHOT', '/tmp/repo', ['mimir-boot-starter-test', 'mimir-boot-starter-web']);
+    assert.ok(
+        reorderedPom.includes('<artifactId>mimir-boot-starter-test</artifactId><scope>test</scope>'),
+        'renderConsumerPom 必须按制品身份为 mimir-boot-starter-test 赋予 test scope，不依赖清单末项顺序',
+    );
+    assert.ok(
+        reorderedPom.includes('<artifactId>mimir-boot-starter-web</artifactId></dependency>'),
+        'renderConsumerPom 必须将非测试 Starter 保持为默认 compile scope',
+    );
+}
+
 export async function verifyContracts() {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'mimir-release-contracts-'));
     try {
+        await verifyToolsRetentionScope();
+        await verifyMonotonicClockUsage();
+        await verifyStarterInventoryContracts();
         await verifyWorkflow(directory);
         await verifyArtifactLayout(directory);
         await verifyConsumerCacheFlow();
@@ -313,7 +443,7 @@ export async function verifyContracts() {
         await verifyMavenCacheFixture(directory);
         await verifyMavenRetryFixture(directory);
         await verifyPublicFixture(directory);
-        process.stdout.write('发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
+        process.stdout.write('工程准入、单调时钟、Starter 清单契约、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

@@ -60,7 +60,7 @@ compiler 源码过滤、自定义源码根、跳过主编译及 `proc:only` 会�
 
 Java 门禁的所有 Maven 子进程（版本、effective model、构建、Sonar 及独立 `generateExpected`）固定设置 `MAVEN_SKIP_RC=1`，禁用系统和用户 mavenrc 加载；父环境的其他输入仍按上述规则验证。该设置仅作用于门禁子进程，不改变用户手动运行 `mvnw` 的行为。
 
-`java-build-model.mjs` 与报告核验器承担跨模块、跨版本的构建范围和报告完整性检查，长期由 Java 子检查与 full 复用。修改后按影响范围运行实际 Java 子检查或 full，临时专项探针不进入工具目录。
+`java-build-model.mjs` 与报告核验器承担跨模块、跨版本的构建范围和报告完整性检查，长期由 Java 子检查与 full 复用。`quality`、`java`、`build-model`、`consumer`、`signing` 通过共享的 `scripts/lib/worktree-lock.sh` 对同一工作树获取同一把 `flock` 互斥锁（内部子调用自动重入），防止并发清理或覆盖 `target/` 产物。`fixture-consumer.mjs` 直接从 `mimir-boot-starters/pom.xml` 读取 Starter 列表作为唯一事实源，并按制品身份为 `mimir-boot-starter-test` 分配 `test` scope。修改后按影响范围运行实际 Java 子检查或 full，临时专项探针不进入工具目录。
 
 PMD 与 CPD 要求有主源码或测试源码的 JAR 模块在 `ci` 下严格运行独立坐标 `mimir-boot-code-quality` 的四个 execution：`pmd`/`check`、`test-pmd`/`test-check`、`cpd`/`cpd-check` 和 `test-cpd`/`test-cpd-check`。四次执行必须唯一绑定 `verify`，有效配置逐项匹配 Parent 白名单：主源码 PMD 与 CPD 的 `includeTests=false`，测试 PMD 与 CPD 的 `includeTests=true`；PMD 分别使用唯一的 main/test 规则入口，测试 CPD 的最低重复片段为 100 tokens；拒绝参数差异、跳过和放宽阈值。插件版本须与当前规则制品一致，官方 PMD 实现须与描述符来源版本配对。XML 位于各模块的 `target/mimir-quality/pmd.xml`、`target/mimir-quality/tests/pmd.xml`、`target/mimir-quality/cpd.xml` 和 `target/mimir-quality/tests/cpd.xml`；仅登记有对应源码的报告，测试报告及 PMD 缓存、规则复制目录与主源码隔离。它们与测试和覆盖率产物一起清理并绑定本轮 SHA-256；缺失、摘要变化、违规、处理或配置错误均阻断，两份 PMD 统一汇总为 `java-pmd`，两份 CPD 统一汇总为 `java-cpd`。纯 POM 和无 Java 源码的资源 JAR 明确豁免这两项检查。
 
@@ -77,7 +77,7 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 | `docs --root <绝对仓库路径> --mode full --self-test` | 文档检查与工具自检 |
 | `java` | Maven 构建及测试、覆盖率报告核验 |
 | `build-model` | 所有 Reactor 模块默认场景与 `-Pmaven-central -Dgpg.skip=false` 发布场景的签名开关 |
-| `contracts` | 发布工作流、制品布局和本地 HTTP 故障场景 |
+| `contracts` | 工程准入结构、Node 单调时钟、Starter 聚合/BOM/严格质量配置与架构测试契约、发布工作流、制品布局和本地 HTTP 故障场景 |
 | `consumer` | 隔离发布及下游 Parent/BOM 消费者验收 |
 | `signing --preheat` | 隔离缓存、一次性 GPG 密钥的签名验收 |
 | `public <x.y.z>` | 验证 Maven Central 根 POM、starter-web 与规则资源制品的公开 POM 坐标和 JAR |

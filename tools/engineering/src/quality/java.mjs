@@ -250,7 +250,7 @@ async function finishCancelledJava(report, options, runStarted) {
     appendJavaCancellation(report);
     finalizeReport(report);
     report.finishedAt = new Date().toISOString();
-    report.durationMs = Date.now() - runStarted;
+    report.durationMs = Math.max(0, Math.round(performance.now() - runStarted));
     await writeReport(options.report, report);
     return report;
 }
@@ -271,7 +271,7 @@ async function runJavaQualityInternal(options) {
     });
     report.toolVersions.java = null;
     report.toolVersions.maven = null;
-    const runStarted = Date.now();
+    const runStarted = performance.now();
     if (cancellationSignal) {
         appendResult(report, {
             check: createCheck({ id: 'java-version', status: 'error', exitCode: 2, reason: cancellationReason() }),
@@ -523,7 +523,7 @@ async function runJavaQualityInternal(options) {
     if (cancellationSignal) appendJavaCancellation(report);
     finalizeReport(report);
     report.finishedAt = new Date().toISOString();
-    report.durationMs = Date.now() - runStarted;
+    report.durationMs = Math.max(0, Math.round(performance.now() - runStarted));
     await writeReport(options.report, report);
     return report;
 }

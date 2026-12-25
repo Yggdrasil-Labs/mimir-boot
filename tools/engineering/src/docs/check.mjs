@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, stat } from 'node:fs/
 import { readFileSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { performance } from 'node:perf_hooks';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addFinding, createCheck, finalizeReport } from '../quality/results.mjs';
@@ -248,7 +249,7 @@ async function runFormatCheck(root, files, policy) {
     }
     const args = ['--no-globs', '--config', config, ...formatFiles.map((file) => path.join(root, file))];
     const command = [markdownlintEntry, ...args];
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     try {
         const result = await runMarkdownlint(args);
         const output = `${result.stdout}\n${result.stderr}`;
@@ -265,13 +266,13 @@ async function runFormatCheck(root, files, policy) {
                 status: executionError ? 'error' : failed ? 'failed' : 'passed',
                 exitCode: executionError ? 2 : result.exitCode,
                 reason: executionError ? 'markdownlint-cli2 执行错误' : failed ? 'markdownlint-cli2 发现格式问题' : null,
-                durationMs: Date.now() - startedAt,
+                durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
             }),
             findings,
         };
     } catch (error) {
         return {
-            check: createCheck({ id: 'markdown-format', command: ['node', ...command], status: 'error', exitCode: 2, reason: `无法启动 markdownlint-cli2：${error.message}`, durationMs: Date.now() - startedAt }),
+            check: createCheck({ id: 'markdown-format', command: ['node', ...command], status: 'error', exitCode: 2, reason: `无法启动 markdownlint-cli2：${error.message}`, durationMs: Math.max(0, Math.round(performance.now() - startedAt)) }),
             findings: [{ severity: 'error', rule: 'markdown-tool', path: null, line: null, message: `无法启动 markdownlint-cli2：${error.message}` }],
         };
     }
@@ -387,13 +388,13 @@ export async function runDocsCheck({ root, files = [], mode = 'format', reportPa
             });
         }
         if (process.env.DOCS_SELF_TEST === 'true') {
-            const selfTestStarted = Date.now();
+            const selfTestStarted = performance.now();
             try {
                 await runSelfTest(resolvedRoot);
-                report.checks.push(createCheck({ id: 'tool-self-test', command: ['node', 'src/docs/check.mjs', '--self-test'], status: 'passed', exitCode: 0, durationMs: Date.now() - selfTestStarted }));
+                report.checks.push(createCheck({ id: 'tool-self-test', command: ['node', 'src/docs/check.mjs', '--self-test'], status: 'passed', exitCode: 0, durationMs: Math.max(0, Math.round(performance.now() - selfTestStarted)) }));
             } catch (error) {
                 appendResult(report, {
-                    check: createCheck({ id: 'tool-self-test', command: ['node', 'src/docs/check.mjs', '--self-test'], status: 'error', exitCode: 2, reason: error.message, durationMs: Date.now() - selfTestStarted }),
+                    check: createCheck({ id: 'tool-self-test', command: ['node', 'src/docs/check.mjs', '--self-test'], status: 'error', exitCode: 2, reason: error.message, durationMs: Math.max(0, Math.round(performance.now() - selfTestStarted)) }),
                     findings: [{ severity: 'error', rule: 'tool-self-test', path: null, line: null, message: error.message }],
                 });
             }

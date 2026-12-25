@@ -1,9 +1,10 @@
+import { performance } from 'node:perf_hooks';
 import { checkLinks, existingTarget } from './links.mjs';
 import { isNavigationExempt, isNavigationRoot } from '../policy.mjs';
 import { createCheck } from '../../quality/results.mjs';
 
 export async function checkNavigation({ root, files, policy }) {
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const linkResult = await checkLinks({ root, files, policy });
     const documents = linkResult.documents;
     const candidates = new Set(
@@ -18,7 +19,7 @@ export async function checkNavigation({ root, files, policy }) {
                 status: 'not_applicable',
                 required: false,
                 reason: null,
-                durationMs: Date.now() - startedAt,
+                durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
             }),
             findings: [],
         };
@@ -81,7 +82,7 @@ export async function checkNavigation({ root, files, policy }) {
             status: findings.length > 0 ? 'failed' : 'passed',
             exitCode: findings.length > 0 ? 1 : 0,
             reason: findings.length > 0 ? '存在未从导航根可达的文档' : null,
-            durationMs: Date.now() - startedAt,
+            durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
         }),
         findings,
         linksBySource,
