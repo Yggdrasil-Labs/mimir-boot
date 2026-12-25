@@ -41,6 +41,7 @@ final class TomcatTraceCompletion implements ServletTraceCompletion, TomcatConte
         return definition == null ? null : definition.getFilter();
     }
 
+    // 按当前容器 ServletContext 实例身份匹配已安装的 CompletionValve。
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private Context installedContext(ServletContext servletContext) {
         for (var valve : valves) {

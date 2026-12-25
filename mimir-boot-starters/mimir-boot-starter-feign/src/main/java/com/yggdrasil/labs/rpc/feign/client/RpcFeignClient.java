@@ -380,6 +380,7 @@ public class RpcFeignClient implements Client {
                 request.requestTemplate());
     }
 
+    // 所有权绑定原客户端实例，必须按对象身份比较而非子类 equals。
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private RpcTracingStrategy activeTracingStrategy() {
         if (tracingStrategy != null) {
@@ -394,6 +395,7 @@ public class RpcFeignClient implements Client {
         return activeTracingStrategy() != null;
     }
 
+    // 按原客户端实例身份匹配子类绑定，避免跨实例串用委托。
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private Client tracingDelegate() {
         SubclassTraceBinding binding = SUBCLASS_TRACE.get();

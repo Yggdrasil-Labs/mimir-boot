@@ -171,6 +171,7 @@ public final class TraceMdcScope implements AutoCloseable {
         }
     }
 
+    // 仅在回滚异常不是主异常同一实例时才加入 suppressed，避免自引用。
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static void applyValueSafely(String key, String value, Throwable primary) {
         try {

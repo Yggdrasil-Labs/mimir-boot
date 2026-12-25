@@ -115,6 +115,7 @@ public final class DubboTraceCall {
      *     已安装的身份。消费端仍恢复本次调用捕获的有效身份
      * @return 可关闭的作用域句柄
      */
+    // scope 与 requestScope 交由返回的 RpcTraceScope 关闭，异常路径立即回滚。
     @SuppressWarnings("PMD.CloseResource")
     public RpcTraceScope openScope(boolean manageRequestId) {
         RpcTraceScope scope = null;
