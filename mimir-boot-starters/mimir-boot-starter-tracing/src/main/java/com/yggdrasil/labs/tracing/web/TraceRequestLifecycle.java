@@ -14,8 +14,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
-import com.yggdrasil.labs.tracing.tracing.TraceMdcScope;
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
+import com.yggdrasil.labs.tracing.core.TraceMdcScope;
+import com.yggdrasil.labs.tracing.core.TraceScope;
 
 import io.micrometer.observation.Observation;
 import io.opentelemetry.api.trace.Span;

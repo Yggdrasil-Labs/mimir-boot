@@ -7,8 +7,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracingStrategy;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 import com.yggdrasil.labs.tracing.rpc.OtelRpcTracingStrategy;
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
 
 /** 在可选的 RPC Core 中提供 W3C 追踪策略。 */
 @AutoConfiguration(after = TracingPipelineAutoConfiguration.class)

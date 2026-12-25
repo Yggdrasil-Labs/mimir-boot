@@ -18,10 +18,10 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
 import org.springframework.util.StringUtils;
 
+import com.yggdrasil.labs.tracing.core.TraceObservationHandler;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 import com.yggdrasil.labs.tracing.export.ExportDiagnostics;
 import com.yggdrasil.labs.tracing.export.SanitizingSpanExporter;
-import com.yggdrasil.labs.tracing.tracing.TraceObservationHandler;
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
 
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;

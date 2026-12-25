@@ -10,7 +10,7 @@ import org.springframework.http.server.observation.ServerRequestObservationConte
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import com.yggdrasil.labs.tracing.tracing.TraceObservationHandler;
+import com.yggdrasil.labs.tracing.core.TraceObservationHandler;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -145,7 +145,7 @@ class TraceRequestLifecycleUnitTest {
             registry.observationConfig()
                     .observationHandler(new TraceObservationHandler(provider.get("test")));
             var pipeline =
-                    new com.yggdrasil.labs.tracing.tracing.TracingPipeline(
+                    new com.yggdrasil.labs.tracing.core.TracingPipeline(
                             provider.get("test"), registry);
             var filter =
                     new TracingServletFilter(

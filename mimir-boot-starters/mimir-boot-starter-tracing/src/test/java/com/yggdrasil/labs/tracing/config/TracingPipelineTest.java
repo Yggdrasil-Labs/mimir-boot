@@ -16,7 +16,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 
 import feign.Request;
 import feign.micrometer.FeignContext;

@@ -1,4 +1,4 @@
-package com.yggdrasil.labs.tracing.tracing;
+package com.yggdrasil.labs.tracing.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;

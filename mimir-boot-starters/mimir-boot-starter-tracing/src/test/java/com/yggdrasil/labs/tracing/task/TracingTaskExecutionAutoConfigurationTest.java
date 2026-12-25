@@ -350,8 +350,8 @@ class TracingTaskExecutionAutoConfigurationTest {
     @Configuration(proxyBeanMethods = false)
     static class TaskBeans {
         @Bean
-        com.yggdrasil.labs.tracing.tracing.TracingPipeline pipeline() {
-            return new com.yggdrasil.labs.tracing.tracing.TracingPipeline(
+        com.yggdrasil.labs.tracing.core.TracingPipeline pipeline() {
+            return new com.yggdrasil.labs.tracing.core.TracingPipeline(
                     io.opentelemetry.api.OpenTelemetry.noop().getTracer("task-test"),
                     ObservationRegistry.create());
         }

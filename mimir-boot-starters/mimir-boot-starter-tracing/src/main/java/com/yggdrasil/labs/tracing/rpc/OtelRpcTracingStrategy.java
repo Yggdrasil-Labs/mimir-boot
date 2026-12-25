@@ -15,8 +15,8 @@ import com.yggdrasil.labs.rpc.core.context.RpcCallResult;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTraceCall;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTraceScope;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracingStrategy;
-import com.yggdrasil.labs.tracing.tracing.TraceContextPropagation;
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
+import com.yggdrasil.labs.tracing.core.TraceContextPropagation;
+import com.yggdrasil.labs.tracing.core.TraceScope;
 
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;

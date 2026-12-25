@@ -29,9 +29,9 @@ import org.springframework.http.server.observation.ServerRequestObservationConve
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
 import com.yggdrasil.labs.log.web.AccessLogContext;
-import com.yggdrasil.labs.tracing.tracing.TraceMdcScope;
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
+import com.yggdrasil.labs.tracing.core.TraceMdcScope;
+import com.yggdrasil.labs.tracing.core.TraceScope;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 import com.yggdrasil.labs.web.config.WebAutoConfiguration;
 import com.yggdrasil.labs.web.tracing.WebTraceIdentity;
 

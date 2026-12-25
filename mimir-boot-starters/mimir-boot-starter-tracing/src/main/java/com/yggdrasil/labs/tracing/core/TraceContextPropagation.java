@@ -1,4 +1,4 @@
-package com.yggdrasil.labs.tracing.tracing;
+package com.yggdrasil.labs.tracing.core;
 
 import java.util.List;
 import java.util.Objects;

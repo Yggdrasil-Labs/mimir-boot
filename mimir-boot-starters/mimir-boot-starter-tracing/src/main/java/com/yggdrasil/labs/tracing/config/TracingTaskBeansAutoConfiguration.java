@@ -14,8 +14,8 @@ import org.springframework.util.ClassUtils;
 
 import com.yggdrasil.labs.log.config.TaskContextPropagation;
 import com.yggdrasil.labs.log.task.MdcTasks;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 import com.yggdrasil.labs.tracing.task.TracingTasks;
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
 
 /** 提供追踪任务包装及日志 Starter 的可选配合。 */
 @AutoConfiguration(

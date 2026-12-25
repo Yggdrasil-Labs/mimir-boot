@@ -16,10 +16,10 @@ import org.springframework.http.server.observation.ServerRequestObservationConte
 import org.springframework.http.server.observation.ServerRequestObservationConvention;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
-import com.yggdrasil.labs.tracing.tracing.TraceContextPropagation;
-import com.yggdrasil.labs.tracing.tracing.TraceMdcScope;
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
+import com.yggdrasil.labs.tracing.core.TraceContextPropagation;
+import com.yggdrasil.labs.tracing.core.TraceMdcScope;
+import com.yggdrasil.labs.tracing.core.TraceScope;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 
 import io.micrometer.observation.Observation;
 import io.opentelemetry.api.trace.Span;

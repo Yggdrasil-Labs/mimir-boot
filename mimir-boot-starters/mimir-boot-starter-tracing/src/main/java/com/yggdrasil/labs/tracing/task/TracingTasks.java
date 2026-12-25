@@ -7,8 +7,8 @@ import org.slf4j.MDC;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.util.Assert;
 
-import com.yggdrasil.labs.tracing.tracing.TraceMdcScope;
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
+import com.yggdrasil.labs.tracing.core.TraceMdcScope;
+import com.yggdrasil.labs.tracing.core.TraceScope;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
