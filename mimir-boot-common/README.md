@@ -228,6 +228,20 @@ return R.success(BatchResult.of(items)); // 请求已处理完，逐项状态决
 
 - **Loggable** - 兼容性日志元数据注解；当前无内置运行时消费者，v2.2.1 起弃用并计划于 3.0 移除。
 
+### 7. 受管 MDC 作用域（`MdcScope`，optional `slf4j-api`）
+
+Common 以 `<optional>true</optional>` 方式依赖 `org.slf4j:slf4j-api`，只声明 Common 不会传递 SLF4J；未引入 SLF4J 的纯模型消费方不受影响。
+
+`com.yggdrasil.labs.common.util.MdcScope` 提供基于 `AutoCloseable` 的幂等 MDC 作用域，推荐配合 `try-with-resources` 使用，替代手写 `previous = MDC.get(...)` + `try/finally`：
+
+```java
+try (MdcScope scope = MdcScope.put("traceId", traceId, "requestId", requestId)) {
+    // 执行逻辑；正常返回或抛异常时均按逆序幂等恢复进入前的键值
+}
+```
+
+可用工厂：`put(key, value)`、`put(key1, value1, key2, value2)`、`remove(key)`、`capture(keys...)`、`noop()`。仓库 PMD 规则 `AvoidDirectMdcMutation` 会在主源码中拦截未经豁免的直接 `MDC` 写调用。
+
 ### 7. DTO/VO 基础模型（COLA 4.0 架构）
 
 - **BaseDTO** - 基础数据传输对象

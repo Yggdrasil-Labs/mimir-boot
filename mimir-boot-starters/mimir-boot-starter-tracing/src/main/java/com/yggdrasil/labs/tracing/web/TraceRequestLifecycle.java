@@ -11,10 +11,10 @@ import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.slf4j.MDC;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
+import com.yggdrasil.labs.tracing.tracing.TraceMdcScope;
 import com.yggdrasil.labs.tracing.tracing.TraceScope;
 
 import io.micrometer.observation.Observation;
@@ -130,17 +130,17 @@ final class TraceRequestLifecycle implements AsyncListener {
         }
     }
 
+    @SuppressWarnings("PMD.UnusedLocalVariable") // 作用域由 try-with-resources 释放。
     void finish(HttpServletRequest request, HttpServletResponse response) {
         Completion completion = prepareCompletion();
         if (completion == null) {
             return;
         }
-        String previousRequestId = MDC.get(REQUEST_ID_KEY);
-        try (TraceScope ignored =
-                completion.traceContext() == null
-                        ? null
-                        : new TraceScope(completion.traceContext())) {
-            MDC.put(REQUEST_ID_KEY, requestId);
+        try (TraceMdcScope requestScope = TraceMdcScope.put(REQUEST_ID_KEY, requestId);
+                TraceScope ignored =
+                        completion.traceContext() == null
+                                ? null
+                                : new TraceScope(completion.traceContext())) {
             var context = completion.observationContext();
             Object failure = request.getAttribute(RequestDispatcher.ERROR_EXCEPTION);
             if (failure instanceof Throwable throwable) {
@@ -162,11 +162,6 @@ final class TraceRequestLifecycle implements AsyncListener {
                 throw callbackFailure;
             }
         } finally {
-            if (previousRequestId == null) {
-                MDC.remove(REQUEST_ID_KEY);
-            } else {
-                MDC.put(REQUEST_ID_KEY, previousRequestId);
-            }
             request.removeAttribute(ATTRIBUTE);
             request.removeAttribute(
                     ServerHttpObservationFilter.CURRENT_OBSERVATION_CONTEXT_ATTRIBUTE);

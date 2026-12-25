@@ -93,6 +93,8 @@ public final class MdcTasks {
         return Collections.unmodifiableMap(current);
     }
 
+    // 全量 MDC Map 快照包装器，必须通过 setContextMap/clear 整体替换与恢复。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     private static void apply(Map<String, String> context) {
         if (context == null || context.isEmpty()) {
             MDC.clear();

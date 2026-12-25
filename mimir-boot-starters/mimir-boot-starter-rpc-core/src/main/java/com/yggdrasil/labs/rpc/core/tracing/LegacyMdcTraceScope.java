@@ -50,8 +50,8 @@ final class LegacyMdcTraceScope implements RpcTraceScope {
         return new LegacyMdcTraceScope(previous);
     }
 
-    // MDC 作用域仅能由创建它的线程实例恢复，不能按 equals 判断所有权。
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    // MDC 作用域仅能由创建它的线程实例恢复，不能按 equals 判断所有权；TD-013 遗留差集回滚随旧 extract 入口一并删除。
+    @SuppressWarnings({"PMD.CompareObjectsWithEquals", "PMD.AvoidDirectMdcMutation"})
     @Override
     public void close() {
         if (Thread.currentThread() != owner) {

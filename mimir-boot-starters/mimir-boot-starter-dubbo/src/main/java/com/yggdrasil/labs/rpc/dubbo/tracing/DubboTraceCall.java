@@ -17,6 +17,7 @@ import org.slf4j.MDC;
 
 import com.yggdrasil.labs.common.constant.CommonConstants;
 import com.yggdrasil.labs.common.constant.HttpHeaderConstants;
+import com.yggdrasil.labs.common.util.MdcScope;
 import com.yggdrasil.labs.rpc.core.context.RpcCallMetadata;
 import com.yggdrasil.labs.rpc.core.context.RpcCallResult;
 import com.yggdrasil.labs.rpc.core.tracing.MdcRpcTracerBridge;
@@ -117,37 +118,27 @@ public final class DubboTraceCall {
     @SuppressWarnings("PMD.CloseResource")
     public RpcTraceScope openScope(boolean manageRequestId) {
         RpcTraceScope scope = null;
+        MdcScope requestScope = MdcScope.noop();
         try {
             scope = delegate.openScope();
-            String previousRequestId = MDC.get(CommonConstants.REQUEST_ID);
-            boolean modifiedRequestId = false;
             if ((manageRequestId || !provider) && MdcRpcTracerBridge.isValidIdentifier(requestId)) {
-                MDC.put(CommonConstants.REQUEST_ID, requestId);
-                modifiedRequestId = true;
+                requestScope = MdcScope.put(CommonConstants.REQUEST_ID, requestId);
             } else if (manageRequestId) {
-                MDC.remove(CommonConstants.REQUEST_ID);
-                modifiedRequestId = true;
+                requestScope = MdcScope.remove(CommonConstants.REQUEST_ID);
             }
-            boolean restoreRequestId = modifiedRequestId;
+            MdcScope openedRequestScope = requestScope;
             RpcTraceScope opened = scope;
             return () -> {
-                try {
+                try (openedRequestScope) {
                     if (opened != null) {
                         opened.close();
                     }
                 } catch (RuntimeException failure) {
                     diagnostic(failure);
-                } finally {
-                    if (restoreRequestId) {
-                        if (previousRequestId == null) {
-                            MDC.remove(CommonConstants.REQUEST_ID);
-                        } else {
-                            MDC.put(CommonConstants.REQUEST_ID, previousRequestId);
-                        }
-                    }
                 }
             };
         } catch (RuntimeException failure) {
+            requestScope.close();
             closeQuietly(scope);
             diagnostic(failure);
             return RpcTraceScope.noop();

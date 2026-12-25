@@ -7,6 +7,7 @@ import org.slf4j.MDC;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.util.Assert;
 
+import com.yggdrasil.labs.tracing.tracing.TraceMdcScope;
 import com.yggdrasil.labs.tracing.tracing.TraceScope;
 
 import io.micrometer.observation.Observation;
@@ -77,24 +78,14 @@ public final class TracingTasks {
     }) // 作用域由 try-with-resources 逆序释放。
     private void run(Snapshot snapshot, Runnable task) {
         Observation.Scope previous = registry.getCurrentObservationScope();
-        String previousRequestId = MDC.get(REQUEST_ID);
         registry.setCurrentObservationScope(null);
-        try (TraceScope trace =
-                new TraceScope(Context.root().with(Span.wrap(snapshot.context())))) {
-            setRequestId(snapshot.requestId());
+        try (TraceMdcScope requestScope = TraceMdcScope.put(REQUEST_ID, snapshot.requestId());
+                TraceScope trace =
+                        new TraceScope(Context.root().with(Span.wrap(snapshot.context())))) {
             task.run();
         } finally {
-            setRequestId(previousRequestId);
             // 不 close/stop 原 Observation：其生命周期仍归工作线程原拥有者。
             registry.setCurrentObservationScope(previous);
-        }
-    }
-
-    private static void setRequestId(String value) {
-        if (value == null) {
-            MDC.remove(REQUEST_ID);
-        } else {
-            MDC.put(REQUEST_ID, value);
         }
     }
 

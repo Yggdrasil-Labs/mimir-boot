@@ -29,6 +29,7 @@ import org.springframework.http.server.observation.ServerRequestObservationConve
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
 import com.yggdrasil.labs.log.web.AccessLogContext;
+import com.yggdrasil.labs.tracing.tracing.TraceMdcScope;
 import com.yggdrasil.labs.tracing.tracing.TraceScope;
 import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
 import com.yggdrasil.labs.web.config.WebAutoConfiguration;
@@ -153,6 +154,7 @@ public class TracingWebAutoConfiguration {
     static class AccessLogConfiguration {
         @Bean
         @ConditionalOnMissingBean(AccessLogContext.class)
+        @SuppressWarnings("PMD.UnusedLocalVariable") // 作用域由 try-with-resources 释放。
         AccessLogContext tracingAccessLogContext() {
             return new AccessLogContext() {
                 @Override
@@ -160,20 +162,10 @@ public class TracingWebAutoConfiguration {
                     Context captured = Context.current();
                     String requestId = MDC.get(REQUEST_ID_KEY);
                     return action -> {
-                        String previousRequestId = MDC.get(REQUEST_ID_KEY);
-                        try (TraceScope ignored = new TraceScope(captured)) {
-                            if (requestId == null) {
-                                MDC.remove(REQUEST_ID_KEY);
-                            } else {
-                                MDC.put(REQUEST_ID_KEY, requestId);
-                            }
+                        try (TraceMdcScope requestScope =
+                                        TraceMdcScope.put(REQUEST_ID_KEY, requestId);
+                                TraceScope ignored = new TraceScope(captured)) {
                             action.run();
-                        } finally {
-                            if (previousRequestId == null) {
-                                MDC.remove(REQUEST_ID_KEY);
-                            } else {
-                                MDC.put(REQUEST_ID_KEY, previousRequestId);
-                            }
                         }
                     };
                 }

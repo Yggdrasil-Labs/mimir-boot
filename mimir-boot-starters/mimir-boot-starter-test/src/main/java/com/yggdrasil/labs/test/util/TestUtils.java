@@ -149,6 +149,8 @@ public final class TestUtils {
      * @param userId userId
      * @param ip IP 地址
      */
+    // 测试辅助工具方法，用于测试前预置或清理 MDC 上下文。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void setupMdc(String traceId, String userId, String ip) {
         if (traceId != null) {
             MDC.put("traceId", traceId);
@@ -171,6 +173,8 @@ public final class TestUtils {
      * @param ip IP 地址
      * @param operation 操作类型
      */
+    // 测试辅助工具方法，用于测试前预置或清理 MDC 上下文。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void setupFullMdc(
             String traceId,
             String requestId,
@@ -199,6 +203,8 @@ public final class TestUtils {
     }
 
     /** 清理 MDC 上下文 */
+    // 测试辅助工具方法，用于测试后清空 MDC 上下文。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void clearMdc() {
         MDC.clear();
     }
