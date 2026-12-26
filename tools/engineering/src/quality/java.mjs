@@ -181,19 +181,6 @@ export async function runCommand({ command, args, cwd, logPath }) {
     });
 }
 
-function checkFromProcess(id, result, logPath, reasonPrefix = '检查返回非零退出码') {
-    const status = result.exitCode === 0 ? 'passed' : result.exitCode === 1 ? 'failed' : 'error';
-    return createCheck({
-        id,
-        command: [],
-        logPath,
-        status,
-        required: true,
-        exitCode: result.exitCode,
-        reason: status === 'passed' ? null : `${reasonPrefix}${result.error ? `：${result.error.message}` : ''}`,
-    });
-}
-
 function stageCheck(id, status, reason = null, required = true) {
     const exitCode = status === 'passed' ? 0 : status === 'failed' ? 1 : status === 'error' ? 2 : null;
     return createCheck({ id, status, required, exitCode, reason, durationMs: 0 });

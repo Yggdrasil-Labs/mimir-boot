@@ -77,7 +77,7 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 | `docs --root <绝对仓库路径> --mode full --self-test` | 文档检查与工具自检 |
 | `java` | Maven 构建及测试、覆盖率报告核验 |
 | `build-model` | 所有 Reactor 模块默认场景与 `-Pmaven-central -Dgpg.skip=false` 发布场景的签名开关 |
-| `contracts` | 工程准入结构、Node 单调时钟、Starter 清单与架构测试、BOM 兼容与配对、Dependabot 的 Maven 忽略坐标、PMD 规则文档一致性、生产抑制理由、发布工作流、制品布局和本地 HTTP 故障场景 |
+| `contracts` | 工程准入结构、Node 内部函数引用与单调时钟、Starter 清单与架构测试、BOM 兼容与配对、Dependabot 的 Maven 忽略坐标、PMD 规则文档一致性、生产抑制理由、发布工作流、制品布局和本地 HTTP 故障场景 |
 | `consumer` | 隔离发布及下游 Parent/BOM 消费者验收 |
 | `signing --preheat` | 隔离缓存、一次性 GPG 密钥的签名验收 |
 | `public <x.y.z>` | 验证 Maven Central 根 POM、starter-web 与规则资源制品的公开 POM 坐标和 JAR |
@@ -86,6 +86,8 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 `public` 默认总时限为 1200 秒、重试间隔为 30 秒，分别通过 `MIMIR_PUBLIC_VERIFY_TIMEOUT_SECONDS` 和 `MIMIR_PUBLIC_VERIFY_INTERVAL_SECONDS` 调整。总时限包括下载、制品校验与重试等待；显式设置 `MIMIR_PUBLIC_VERIFY_ATTEMPTS` 时额外限制尝试次数。404、408、429、5xx 和临时网络故障可重试，其他 HTTP 错误、POM 解析或坐标校验失败、JAR 目录不可读均立即失败。JAR 检查使用 `jar tf`，只验证归档目录可读，不校验全部条目内容或签名。日志包含制品 URL、HTTP 状态和累计耗时。
 
 ## 实现与产物
+
+`contracts` 复用 Acorn 语法树，通过 `eslint-scope` 检查 `src/**/*.mjs` 中的函数声明，以及声明初始化或通过 `=` 直接赋给变量的函数表达式和箭头函数，包括 `import()` 的 options 内的代码。内部函数需要在自身定义之外有读取引用，或其赋值结果被返回、传参等使用；允许回调、闭包和导出。同名遮蔽、属性名、仅赋值或仅自递归不算使用。检查不推断跨模块调用、赋值时序、互相递归的可达性或动态执行的代码。
 
 文档检查、Java 检查和质量调度统一用 `src/quality/results.mjs` 的 `createRunId` 生成默认运行 ID，保留调用方传入的 ID。日历时间可以用于标识和展示，耗时和截止时间使用 `node:perf_hooks` 的 `performance.now()`。`contracts` 用 Acorn 检查 `src/**/*.mjs` 中直接包含 `Date.now()` 的数值加减，识别括号、跨行、模板插值和明确的字符串拼接，不追踪跨语句赋值或推断变量类型。
 

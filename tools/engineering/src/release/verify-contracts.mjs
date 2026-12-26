@@ -7,7 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DOMParser } from '@xmldom/xmldom';
 import { parse } from 'acorn';
-import { ancestor } from 'acorn-walk';
+import { ancestor, make as makeWalker } from 'acorn-walk';
+import { analyze } from 'eslint-scope';
 import { load as loadYaml } from 'js-yaml';
 import { declaredMavenCoordinates, parsePom, recursiveReactorPoms } from '../quality/verify-build-model.mjs';
 import { assertFixturePublishedArtifact } from './artifact-contract.mjs';
@@ -344,10 +345,79 @@ async function verifyToolsRetentionScope() {
     );
 }
 
-async function verifyMonotonicClockUsage() {
+// acorn-walk 和 eslint-scope 都只默认遍历 import() 的第一个参数。
+const scriptWalker = makeWalker({
+    ImportExpression(node, state, visit) {
+        visit(node.source, state, 'Expression');
+        if (node.options) visit(node.options, state, 'Expression');
+    },
+});
+
+function assignmentResultUsed(parents) {
+    // 逗号、分支和短路表达式的结果可能继续被丢弃，沿父节点找到实际使用位置。
+    for (let index = parents.length - 2; index >= 0; index -= 1) {
+        const parent = parents[index];
+        const child = parents[index + 1];
+        if (parent.type === 'SequenceExpression') {
+            if (parent.expressions.at(-1) !== child) return false;
+        } else if (parent.type === 'ConditionalExpression' && parent.test !== child) continue;
+        else if (parent.type === 'LogicalExpression' && parent.right === child) continue;
+        else if (parent.type === 'UnaryExpression') return parent.operator !== 'void';
+        else if (parent.type === 'ForStatement') return parent.test === child;
+        else return parent.type !== 'ExpressionStatement';
+    }
+    return false;
+}
+
+function unusedFunctions(ast) {
+    const { scopes } = analyze(ast, {
+        ecmaVersion: 2024,
+        sourceType: 'module',
+        childVisitorKeys: { ImportExpression: ['source', 'options'] },
+    });
+    const assignments = new Map();
+    ancestor(ast, {
+        AssignmentExpression(node, _, parents) {
+            if (node.operator === '=' && node.left.type === 'Identifier'
+                && ['FunctionExpression', 'ArrowFunctionExpression'].includes(node.right.type)) {
+                assignments.set(node.left, { node, valueUsed: assignmentResultUsed(parents) });
+            }
+        },
+    }, scriptWalker);
+    // 直接导出没有本地读取节点；单独的 export { local as alias } 由作用域分析识别。
+    const exported = new Set(ast.body.map((node) => node.declaration).filter(Boolean));
+    const unused = [];
+    for (const scope of scopes) {
+        for (const variable of scope.variables) {
+            const definitions = variable.defs.filter(({ type, node }) =>
+                type === 'Variable' || (type === 'FunctionName' && node.type === 'FunctionDeclaration'));
+            if (!definitions.length || definitions.some(({ node, parent }) => exported.has(node) || exported.has(parent))) continue;
+            const functions = [];
+            for (const { type, node } of definitions) {
+                if (type === 'FunctionName') functions.push(node);
+                else if (node.id.type === 'Identifier'
+                    && ['FunctionExpression', 'ArrowFunctionExpression'].includes(node.init?.type)) functions.push(node.init);
+            }
+            const assigned = variable.references.map((ref) => assignments.get(ref.identifier)).filter(Boolean);
+            functions.push(...assigned.map(({ node: assignment }) => assignment.right));
+            if (functions.length === 0) continue;
+            // 只在函数体内自递归，或只给变量重新赋值，都不能证明外部有调用方。
+            const outsideDefinition = (id) => functions.every((fn) => id.start < fn.start || id.start >= fn.end);
+            const used = variable.references.some((ref) => ref.isRead()
+                && outsideDefinition(ref.identifier))
+                // 赋值结果被返回、传参或另存时，函数也有定义之外的使用方。
+                || assigned.some(({ node: assignment, valueUsed }) => valueUsed && outsideDefinition(assignment.left));
+            if (!used) unused.push(definitions[0].name);
+        }
+    }
+    return unused;
+}
+
+async function verifyEngineeringScripts() {
     const srcDir = path.join(root, 'tools', 'engineering', 'src');
     const files = (await walkFiles(srcDir)).filter((file) => file.endsWith('.mjs'));
     const violations = [];
+    const unused = [];
 
     // 加号两侧任一表达式明确为字符串时属于拼接，仍逐层检查其内部的数值运算。
     function isString(node) {
@@ -360,7 +430,8 @@ async function verifyMonotonicClockUsage() {
     for (const file of files) {
         const relative = path.relative(root, file).replaceAll(/\\/gu, '/');
         const source = await readFile(file, 'utf8');
-        const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+        const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, ranges: true });
+        for (const id of unusedFunctions(ast)) unused.push(`${relative}:${id.loc.start.line}: ${id.name}`);
         ancestor(ast, {
             CallExpression(node, _, parents) {
                 const method = node.callee;
@@ -375,8 +446,9 @@ async function verifyMonotonicClockUsage() {
                     }
                 }
             },
-        });
+        }, scriptWalker);
     }
+    assert.equal(unused.length, 0, `工程脚本存在未引用的内部函数：\n  - ${unused.join('\n  - ')}`);
     assert.equal(
         violations.length,
         0,
@@ -698,7 +770,7 @@ export async function verifyContracts() {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'mimir-release-contracts-'));
     try {
         await verifyToolsRetentionScope();
-        await verifyMonotonicClockUsage();
+        await verifyEngineeringScripts();
         await verifyStarterInventoryContracts();
         await verifyBomCompatibilityContracts();
         await verifyCodeQualityRulesetDocsContract();
@@ -712,7 +784,7 @@ export async function verifyContracts() {
         await verifyMavenCacheFixture(directory);
         await verifyMavenRetryFixture(directory);
         await verifyPublicFixture(directory);
-        process.stdout.write('工程准入、单调时钟、Starter 清单、BOM 兼容、Dependabot 坐标、PMD 文档一致性、抑制理由、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
+        process.stdout.write('工程准入、脚本函数引用、单调时钟、Starter 清单、BOM 兼容、Dependabot 坐标、PMD 文档一致性、抑制理由、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
