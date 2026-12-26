@@ -189,7 +189,7 @@ PageResponse<UserVO> mapped = ColaPageConverters.toCola(userPage, UserVO::from);
 - 先校验后映射：source/mapper 为 null，或 `totalCount` 为 null/负数、`pageIndex`/`pageSize` 为 null/小于 1、任一值超过 `Integer.MAX_VALUE` 时抛 `IllegalArgumentException`，映射函数调用 0 次，不返回 COLA 失败响应。
 - 结果 `success=true`，`errCode`/`errMessage` 为 null；总数、页码、页大小按原值保留，页码超过总页数也允许；总页数由 COLA 计算，源对象的派生字段不复制。
 - 映射的 null/顺序/异常语义与 `map` 相同；源数据为 null 时 COLA 读取为空列表。
-- 不使用 `ColaPageConverters` 的代码无需 COLA，`R`、`PageResult`、异常与批量模型都不暴露 COLA 类型。Common 不感知 MyBatis 的 `IPage`；`IPage` 到 COLA 的转换由 MyBatis Starter 负责（v2.4.0 规划，待实施）。
+- 不使用 `ColaPageConverters` 的代码无需 COLA，`R`、`PageResult`、异常与批量模型都不暴露 COLA 类型。Common 不感知 MyBatis 的 `IPage`；`IPage` 到 COLA 的转换请使用 MyBatis Starter 的 `IPageColaConverters`（详见 [MyBatis Starter - 转换为 COLA 分页](../mimir-boot-starters/mimir-boot-starter-mybatis/README.md#转换为-cola-分页)）。
 
 ### 3.1 批量结果（v2.4.0）
 
