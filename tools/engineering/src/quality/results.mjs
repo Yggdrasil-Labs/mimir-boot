@@ -6,6 +6,11 @@ export const CHECK_STATUSES = new Set([
     'not_applicable',
 ]);
 
+/** 日历时间仅用于标识本次运行，耗时与截止时间使用单调时钟。 */
+export function createRunId(prefix) {
+    return `${prefix}-${Date.now()}-${process.pid}`;
+}
+
 export function createCheck({
     id,
     command = [],

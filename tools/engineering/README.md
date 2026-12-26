@@ -87,6 +87,8 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 
 ## 实现与产物
 
+文档检查、Java 检查和质量调度统一用 `src/quality/results.mjs` 的 `createRunId` 生成默认运行 ID，保留调用方传入的 ID。日历时间可以用于标识和展示，耗时和截止时间使用 `node:perf_hooks` 的 `performance.now()`。`contracts` 用 Acorn 检查 `src/**/*.mjs` 中直接包含 `Date.now()` 的数值加减，识别括号、跨行、模板插值和明确的字符串拼接，不追踪跨语句赋值或推断变量类型。
+
 修改 Maven 依赖或插件后，用 `contracts` 核对 `.github/dependabot.yml` 中 Maven `ignore` 的精确坐标。检查读取 Reactor 源码 POM 中直接声明或管理的依赖和插件，包括 profile 中的声明，不展开上游 BOM 或解析坐标中的属性占位符。仅由上游 BOM 管理的坐标不保留精确忽略项。通配符、更新分组和其他生态的规则不参与此项校验。
 
 - `src/docs/`：文档规则；`config/policy.json` 是 quick/full 共用的文档策略。

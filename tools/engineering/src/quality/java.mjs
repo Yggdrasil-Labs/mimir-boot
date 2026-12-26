@@ -9,6 +9,7 @@ import {
     addFinding,
     appendResult,
     createCheck,
+    createRunId,
     createRunReport,
     finalizeReport,
     writeReport,
@@ -260,7 +261,7 @@ async function runJavaQualityInternal(options) {
         options.reportDirectory = await mkdtemp(path.join(tmpdir(), 'mimir-java-quality-'));
     }
     if (!options.report) options.report = path.join(options.reportDirectory, 'java-quality-report.json');
-    const runId = options.runId || `java-${Date.now()}-${process.pid}`;
+    const runId = options.runId || createRunId('java');
     const report = await createRunReport({
         root: options.root,
         reportDirectory: options.reportDirectory,

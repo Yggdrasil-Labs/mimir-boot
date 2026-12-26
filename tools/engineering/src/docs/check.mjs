@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { addFinding, createCheck, finalizeReport } from '../quality/results.mjs';
+import { addFinding, createCheck, createRunId, finalizeReport } from '../quality/results.mjs';
 import { defaultPolicy, isFormatExempt, loadPolicy, normalizePath } from './policy.mjs';
 
 const moduleRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -351,7 +351,7 @@ export async function runDocsCheck({ root, files = [], mode = 'format', reportPa
     const startedAt = new Date().toISOString();
     const report = {
         schemaVersion: 1,
-        runId: `docs-${Date.now()}-${process.pid}`,
+        runId: createRunId('docs'),
         startedAt,
         finishedAt: null,
         reportDirectory: path.dirname(reportPath),

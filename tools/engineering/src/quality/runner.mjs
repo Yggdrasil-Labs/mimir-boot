@@ -9,6 +9,7 @@ import {
     addFinding,
     appendResult,
     createCheck,
+    createRunId,
     createRunReport,
     finalizeReport,
     writeReport,
@@ -90,7 +91,7 @@ export function parseArgs(argv) {
     if (options.bootstrapLog) options.bootstrapLog = absolute(options.bootstrapLog, '--bootstrap-log');
     if (!Number.isInteger(options.bootstrapDuration) || options.bootstrapDuration < 0) throw new Error('--bootstrap-duration 必须是非负整数');
     if (!options.tree) options.tree = options.source === 'worktree' ? 'worktree' : `${options.source}-tree`;
-    if (!options.runId) options.runId = `quality-${Date.now()}-${process.pid}`;
+    if (!options.runId) options.runId = createRunId('quality');
     return options;
 }
 

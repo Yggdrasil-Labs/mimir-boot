@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DOMParser } from '@xmldom/xmldom';
+import { parse } from 'acorn';
+import { ancestor } from 'acorn-walk';
 import { load as loadYaml } from 'js-yaml';
 import { declaredMavenCoordinates, parsePom, recursiveReactorPoms } from '../quality/verify-build-model.mjs';
 import { assertFixturePublishedArtifact } from './artifact-contract.mjs';
@@ -345,44 +347,40 @@ async function verifyToolsRetentionScope() {
 async function verifyMonotonicClockUsage() {
     const srcDir = path.join(root, 'tools', 'engineering', 'src');
     const files = (await walkFiles(srcDir)).filter((file) => file.endsWith('.mjs'));
-    const wallClock = 'Date\\.now\\(\\)';
-    const wallClockArithmetic = new RegExp(`${wallClock}\\s*[+-]|[+-]\\s*${wallClock}`, 'u');
-    const literalOrComment = /\/\/.*|\/\*.*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu;
-    const simpleAddition = new RegExp(`(?:${wallClock}|[\\w$.]+|"")(?:\\s*\\+\\s*(?:${wallClock}|[\\w$.]+|""))+`, 'gu');
     const violations = [];
+
+    // 加号两侧任一表达式明确为字符串时属于拼接，仍逐层检查其内部的数值运算。
+    function isString(node) {
+        return (node.type === 'Literal' && typeof node.value === 'string')
+            || node.type === 'TemplateLiteral'
+            || (node.type === 'CallExpression' && node.callee.name === 'String')
+            || (node.type === 'BinaryExpression' && node.operator === '+' && (isString(node.left) || isString(node.right)));
+    }
+
     for (const file of files) {
-        const relative = path.relative(root, file).replaceAll('\\', '/');
-        const lines = (await readFile(file, 'utf8')).split(/\r?\n/u);
-        for (let index = 0; index < lines.length; index += 1) {
-            const trimmed = lines[index].trim();
-            if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
-            if (!wallClockArithmetic.test(trimmed)) continue;
-            // 仅反引号模板中未转义的插值是代码，单独检查，避免被模板内的引号吞掉。
-            const interpolations = [];
-            const code = trimmed.replace(literalOrComment, (token) => {
-                if (token.startsWith('/')) return ' ';
-                if (token.startsWith('`')) {
-                    for (const [, expression] of token.matchAll(/\\.|\$\{([^{}]*)\}/gu)) {
-                        if (expression) interpolations.push(expression.replace(literalOrComment, '""'));
+        const relative = path.relative(root, file).replaceAll(/\\/gu, '/');
+        const source = await readFile(file, 'utf8');
+        const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+        ancestor(ast, {
+            CallExpression(node, _, parents) {
+                const method = node.callee;
+                if (method.type !== 'MemberExpression' || method.object.name !== 'Date'
+                    || (method.computed ? method.property.value : method.property.name) !== 'now') return;
+                for (let index = parents.length - 2; index >= 0; index -= 1) {
+                    const parent = parents[index];
+                    if (parent.type !== 'BinaryExpression') break;
+                    if (parent.operator === '-' || (parent.operator === '+' && !isString(parent))) {
+                        violations.push(`${relative}:${node.loc.start.line}: ${source.slice(parent.start, parent.end)}`);
+                        break;
                     }
                 }
-                return '""';
-            });
-            // 字符串拼接前的数值加法及括号中的数值运算仍须检查。
-            const arithmetic = [code, ...interpolations].join(';').replace(simpleAddition, (expression, offset, line) => {
-                if (/^\s*\)*\s*[-*/%]/u.test(line.slice(offset + expression.length))) return expression;
-                const stringStart = expression.indexOf('""');
-                return stringStart < 0 ? expression : expression.slice(0, stringStart).replace(/\s*\+\s*$/u, '') || '""';
-            });
-            if (wallClockArithmetic.test(arithmetic)) {
-                violations.push(`${relative}:${index + 1}: ${trimmed}`);
-            }
-        }
+            },
+        });
     }
     assert.equal(
         violations.length,
         0,
-        `检测到使用墙钟 Date.now 参与耗时或超时运算：\n  - ${violations.join('\n  - ')}\n请改用 node:perf_hooks 中的 performance.now() 计算 durationMs 或超时截止时间。`,
+        `检测到使用墙钟 Date.now 参与耗时或超时运算：\n  - ${violations.join('\n  - ')}\n请改用 node:perf_hooks 中的 performance.now() 计算 durationMs 或超时截止时间；运行 ID 请复用 src/quality/results.mjs 的 createRunId。`,
     );
 }
 
