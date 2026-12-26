@@ -361,17 +361,18 @@ public class MimirExceptionHandler {
     @ExceptionHandler(MissingPathVariableException.class)
     public Object handleMissingPathVariableException(
             MissingPathVariableException e, HttpServletRequest request) {
-        String variableName = sanitizeForLog(e.getVariableName());
+        String variableName = e.getVariableName();
+        String logVariableName = sanitizeForLog(variableName);
         String uri = sanitizeForLog(request.getRequestURI());
         if (e.isMissingAfterConversion()) {
             String code = ErrorCode.PARAM_INVALID.getCode();
             String message = String.format("路径变量无效: %s", variableName);
-            log.warn("路径变量转换后为空: variable={}, uri={}", variableName, uri);
+            log.warn("路径变量转换后为空: variable={}, uri={}", logVariableName, uri);
             return createResponse(HttpStatus.BAD_REQUEST, e, code, message, null);
         }
         String code = ErrorCode.SYSTEM_ERROR.getCode();
         String message = ErrorCode.SYSTEM_ERROR.getMessage();
-        log.error("缺少路径变量异常: variable={}, uri={}", variableName, uri);
+        log.error("缺少路径变量异常: variable={}, uri={}", logVariableName, uri);
         return createResponse(HttpStatus.INTERNAL_SERVER_ERROR, e, code, message, null);
     }
 

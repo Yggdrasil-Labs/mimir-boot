@@ -200,6 +200,12 @@ class HttpExceptionMvcIntegrationTest {
                 .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
                 .andExpect(jsonPath("$.message").value(not(containsString("secret-null"))));
         defaultMvc
+                .perform(get("/converted-cn/secret-null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value("路径变量无效: 用户编号"))
+                .andExpect(jsonPath("$.message").value(not(containsString("secret-null"))));
+        defaultMvc
                 .perform(get("/missing-template"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value(ErrorCode.SYSTEM_ERROR.getCode()));
@@ -731,6 +737,11 @@ class HttpExceptionMvcIntegrationTest {
     private static class PathVariableController {
         @GetMapping("/converted/{id}")
         String converted(@PathVariable("id") PathToken id) {
+            return id.value();
+        }
+
+        @GetMapping("/converted-cn/{用户编号}")
+        String convertedWithChineseVariableName(@PathVariable("用户编号") PathToken id) {
             return id.value();
         }
 
