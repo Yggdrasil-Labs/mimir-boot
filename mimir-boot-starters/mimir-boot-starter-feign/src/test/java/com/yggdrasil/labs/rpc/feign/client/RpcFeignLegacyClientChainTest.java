@@ -16,6 +16,7 @@ import com.yggdrasil.labs.rpc.core.context.RpcCallContext;
 import com.yggdrasil.labs.rpc.core.context.RpcCallResult;
 import com.yggdrasil.labs.rpc.core.hook.RpcHook;
 import com.yggdrasil.labs.rpc.core.hook.RpcHookChain;
+import com.yggdrasil.labs.rpc.core.tracing.RpcTracerBridge;
 import com.yggdrasil.labs.rpc.feign.config.FeignProperties;
 
 import feign.Client;
@@ -115,7 +116,7 @@ class RpcFeignLegacyClientChainTest {
         } else {
             disabled.setContextPropagationEnabled(false);
         }
-        Client innerClient = inner.wrap(RpcFeignLegacyClientChainTest::send, false);
+        Client innerClient = inner.wrap((request, options) -> response(request), false);
         if (!balancing.equals("direct")) {
             innerClient =
                     RpcFeignLoadBalancerTest.loadBalancer(
@@ -180,10 +181,6 @@ class RpcFeignLegacyClientChainTest {
                 Request.HttpMethod.GET, "http://example.test", Map.of(), null, null, null);
     }
 
-    private static Response send(Request request, Request.Options options) {
-        return response(request);
-    }
-
     private static Response response(Request request) {
         return Response.builder().request(request).status(204).headers(Map.of()).build();
     }
@@ -200,9 +197,20 @@ class RpcFeignLegacyClientChainTest {
         }
 
         private Client wrap(Client delegate, boolean subclass) {
+            RpcTracerBridge bridge =
+                    context -> {
+                        events.add(name + ".bridge");
+                        return Map.of(
+                                "traceparent",
+                                name,
+                                "tracestate",
+                                name + "=stale",
+                                "x-" + name,
+                                name);
+                    };
             if (subclass) {
                 return new RpcFeignClient(
-                        delegate, new RpcHookChain(List.of(this)), this::inject, properties) {
+                        delegate, new RpcHookChain(List.of(this)), bridge, properties) {
                     @Override
                     public Response execute(Request request, Request.Options options)
                             throws IOException {
@@ -212,12 +220,7 @@ class RpcFeignLegacyClientChainTest {
                 };
             }
             return new RpcFeignClient(
-                    delegate, new RpcHookChain(List.of(this)), this::inject, properties);
-        }
-
-        private Map<String, String> inject(RpcCallContext context) {
-            events.add(name + ".bridge");
-            return Map.of("traceparent", name, "tracestate", name + "=stale", "x-" + name, name);
+                    delegate, new RpcHookChain(List.of(this)), bridge, properties);
         }
 
         @Override
