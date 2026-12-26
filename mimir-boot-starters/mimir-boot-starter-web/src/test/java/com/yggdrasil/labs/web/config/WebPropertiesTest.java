@@ -119,6 +119,15 @@ class WebPropertiesTest extends BaseUnitTest {
         assertFalse(serialization.isWriteNulls());
         assertFalse(serialization.isPrettyPrint());
         assertTrue(serialization.isIgnoreUnknownProperties());
+        assertFalse(serialization.isIgnoreUnknownPropertiesConfigured());
+
+        serialization.setIgnoreUnknownProperties(false);
+        assertFalse(serialization.isIgnoreUnknownProperties());
+        assertTrue(serialization.isIgnoreUnknownPropertiesConfigured());
+
+        serialization.setIgnoreUnknownProperties(true);
+        assertTrue(serialization.isIgnoreUnknownProperties());
+        assertTrue(serialization.isIgnoreUnknownPropertiesConfigured());
     }
 
     @Test

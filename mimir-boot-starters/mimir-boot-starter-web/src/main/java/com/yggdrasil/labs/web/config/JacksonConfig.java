@@ -1,11 +1,14 @@
 package com.yggdrasil.labs.web.config;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
@@ -15,6 +18,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.format.datetime.standard.DateTimeFormatterFactory;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import org.springframework.util.StringUtils;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -54,6 +61,7 @@ import lombok.RequiredArgsConstructor;
 public class JacksonConfig {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(JacksonConfig.class);
+    private static final Set<String> AVAILABLE_TIME_ZONE_IDS = Set.of(TimeZone.getAvailableIDs());
 
     private final WebProperties webProperties;
     private final ObjectProvider<Module> modules;
@@ -67,17 +75,20 @@ public class JacksonConfig {
      * @return Jackson 自定义器
      */
     @Bean
+    @Order(10)
     public Jackson2ObjectMapperBuilderCustomizer jackson2ObjectMapperBuilderCustomizer() {
         Set<Class<?>> reportedMixins = ConcurrentHashMap.newKeySet();
         return builder -> {
             WebProperties.Serialization serialization = webProperties.getSerialization();
 
-            // 注册 JavaTimeModule 并配置日期时间格式
+            // 注册 JavaTimeModule 并配置日期时间格式（与 MVC 参数绑定同源，默认严格校验日期合法性）
             JavaTimeModule javaTimeModule = new JavaTimeModule();
 
             // 配置 LocalDateTime 序列化/反序列化
             DateTimeFormatter dateTimeFormatter =
-                    DateTimeFormatter.ofPattern(serialization.getDateTimeFormat());
+                    createStrictFormatter(
+                            serialization.getDateTimeFormat(),
+                            "mimir.boot.web.serialization.date-time-format");
             javaTimeModule.addSerializer(
                     LocalDateTime.class, new LocalDateTimeSerializer(dateTimeFormatter));
             javaTimeModule.addDeserializer(
@@ -85,14 +96,18 @@ public class JacksonConfig {
 
             // 配置 LocalDate 序列化/反序列化
             DateTimeFormatter dateFormatter =
-                    DateTimeFormatter.ofPattern(serialization.getDateFormat());
+                    createStrictFormatter(
+                            serialization.getDateFormat(),
+                            "mimir.boot.web.serialization.date-format");
             javaTimeModule.addSerializer(LocalDate.class, new LocalDateSerializer(dateFormatter));
             javaTimeModule.addDeserializer(
                     LocalDate.class, new LocalDateDeserializer(dateFormatter));
 
             // 配置 LocalTime 序列化/反序列化
             DateTimeFormatter timeFormatter =
-                    DateTimeFormatter.ofPattern(serialization.getTimeFormat());
+                    createStrictFormatter(
+                            serialization.getTimeFormat(),
+                            "mimir.boot.web.serialization.time-format");
             javaTimeModule.addSerializer(LocalTime.class, new LocalTimeSerializer(timeFormatter));
             javaTimeModule.addDeserializer(
                     LocalTime.class, new LocalTimeDeserializer(timeFormatter));
@@ -105,7 +120,7 @@ public class JacksonConfig {
             modulesToInstall.addAll(modules.orderedStream().toList());
             modulesToInstall.add(javaTimeModule);
             builder.modulesToInstall(modulesToInstall.toArray(Module[]::new));
-            builder.timeZone(java.util.TimeZone.getTimeZone(serialization.getTimeZone()));
+            builder.timeZone(resolveTimeZone(serialization.getTimeZone()));
 
             // 配置序列化特性
             if (!serialization.isWriteNulls()) {
@@ -116,29 +131,71 @@ public class JacksonConfig {
                 builder.featuresToEnable(SerializationFeature.INDENT_OUTPUT);
             }
 
-            // 配置反序列化特性
-            if (serialization.isIgnoreUnknownProperties()) {
-                builder.featuresToDisable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-            }
+            // 仅在显式配置时覆盖反序列化未知属性策略，未配置时保留 Boot 默认或原生配置。
+            configureUnknownProperties(builder, serialization);
 
             // 禁用将日期写为时间戳
             builder.featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
             if (!webProperties.getJson().isIncludeLegacyFail()) {
-                builder.postConfigurer(
-                        mapper -> {
-                            // 已有业务 MixIn 时保留业务配置，不用框架 MixIn 替换。
-                            Class<?> existing = mapper.findMixInClassFor(R.class);
-                            if (existing == null) {
-                                mapper.addMixIn(R.class, RSuccessMixin.class);
-                            } else if (reportedMixins.add(existing)) {
-                                LOGGER.info(
-                                        "检测到 R 的业务 MixIn {}，跳过框架 MixIn；如需移除 fail，请在业务 MixIn 中忽略"
-                                                + " isFail",
-                                        existing.getName());
-                            }
-                        });
+                configureLegacyFailMixin(builder, reportedMixins);
             }
         };
+    }
+
+    private static void configureUnknownProperties(
+            Jackson2ObjectMapperBuilder builder, WebProperties.Serialization serialization) {
+        if (!serialization.isIgnoreUnknownPropertiesConfigured()) {
+            return;
+        }
+        if (serialization.isIgnoreUnknownProperties()) {
+            builder.featuresToDisable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        } else {
+            builder.featuresToEnable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        }
+    }
+
+    private static void configureLegacyFailMixin(
+            Jackson2ObjectMapperBuilder builder, Set<Class<?>> reportedMixins) {
+        builder.postConfigurer(
+                mapper -> {
+                    // 已有业务 MixIn 时保留业务配置，不用框架 MixIn 替换。
+                    Class<?> existing = mapper.findMixInClassFor(R.class);
+                    if (existing == null) {
+                        mapper.addMixIn(R.class, RSuccessMixin.class);
+                    } else if (reportedMixins.add(existing)) {
+                        LOGGER.info(
+                                "检测到 R 的业务 MixIn {}，跳过框架 MixIn；如需移除 fail，请在业务 MixIn 中忽略 isFail",
+                                existing.getName());
+                    }
+                });
+    }
+
+    private static DateTimeFormatter createStrictFormatter(String pattern, String property) {
+        try {
+            if (!StringUtils.hasText(pattern)) {
+                throw new IllegalArgumentException("日期格式不能为空");
+            }
+            return new DateTimeFormatterFactory(pattern).createDateTimeFormatter();
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("无效的日期格式配置: " + property, ex);
+        }
+    }
+
+    private static TimeZone resolveTimeZone(String rawTimeZone) {
+        if (!StringUtils.hasText(rawTimeZone)) {
+            throw new IllegalArgumentException(
+                    "无效的时区配置: mimir.boot.web.serialization.time-zone 不能为空");
+        }
+        String zoneIdText = rawTimeZone.trim();
+        try {
+            return TimeZone.getTimeZone(ZoneId.of(zoneIdText));
+        } catch (DateTimeException ex) {
+            if (AVAILABLE_TIME_ZONE_IDS.contains(zoneIdText)) {
+                return TimeZone.getTimeZone(zoneIdText);
+            }
+            throw new IllegalArgumentException(
+                    "无效的时区配置: mimir.boot.web.serialization.time-zone=" + rawTimeZone, ex);
+        }
     }
 }

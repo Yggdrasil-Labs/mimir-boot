@@ -8,6 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
 
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 /**
  * Web 层配置属性
@@ -124,8 +126,25 @@ public class WebProperties {
         /** 是否忽略未知属性 默认：true */
         private boolean ignoreUnknownProperties = true;
 
+        @EqualsAndHashCode.Exclude @ToString.Exclude
+        private transient boolean ignoreUnknownPropertiesConfigured;
+
         /** 是否将超出 JavaScript 安全整数范围的业务整数输出为字符串 默认：false */
         private boolean writeLargeIntegersAsString = false;
+
+        /**
+         * 设置是否忽略未知属性，并标记该项已被显式配置。
+         *
+         * @param ignoreUnknownProperties 为 {@code true} 时忽略未知属性，为 {@code false} 时拒绝未知属性
+         */
+        public void setIgnoreUnknownProperties(boolean ignoreUnknownProperties) {
+            this.ignoreUnknownProperties = ignoreUnknownProperties;
+            this.ignoreUnknownPropertiesConfigured = true;
+        }
+
+        boolean isIgnoreUnknownPropertiesConfigured() {
+            return ignoreUnknownPropertiesConfigured;
+        }
     }
 
     /** MVC 参数绑定配置 */
