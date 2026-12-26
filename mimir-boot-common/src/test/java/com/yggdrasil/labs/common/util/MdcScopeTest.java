@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.slf4j.MDC;
 
 @SuppressWarnings("PMD.UnusedLocalVariable") // 作用域仅用于 try-with-resources 自动恢复。
@@ -47,6 +48,22 @@ class MdcScopeTest {
             assertNull(MDC.get("requestId"));
         }
         assertEquals("req-2", MDC.get("requestId"));
+    }
+
+    @Test
+    void restoresFirstKeyWhenSecondWriteFails() {
+        var failure = new IllegalStateException("写入失败");
+        try (var mdc = Mockito.mockStatic(MDC.class)) {
+            mdc.when(() -> MDC.get("k1")).thenReturn("old");
+            mdc.when(() -> MDC.put("k2", "second")).thenThrow(failure);
+
+            assertSame(
+                    failure,
+                    assertThrows(
+                            IllegalStateException.class,
+                            () -> MdcScope.put("k1", "first", "k2", "second")));
+            mdc.verify(() -> MDC.put("k1", "old"));
+        }
     }
 
     @Test

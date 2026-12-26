@@ -12,19 +12,15 @@ import org.slf4j.MDC;
  */
 public final class TraceMdcScope implements AutoCloseable {
 
-    private static final TraceMdcScope NOOP = new TraceMdcScope(null, null, null, null);
+    private static final TraceMdcScope NOOP = new TraceMdcScope(null, null);
 
     private final String[] keys;
     private final String[] previousValues;
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    private TraceMdcScope(String[] keys, String[] previousValues, Void unused1, Void unused2) {
+    private TraceMdcScope(String[] keys, String[] previousValues) {
         this.keys = keys;
         this.previousValues = previousValues;
-    }
-
-    private TraceMdcScope(String[] keys, String[] previousValues) {
-        this(keys, previousValues, null, null);
     }
 
     /**

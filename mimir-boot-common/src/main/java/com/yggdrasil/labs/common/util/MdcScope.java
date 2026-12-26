@@ -11,19 +11,15 @@ import org.slf4j.MDC;
  */
 public final class MdcScope implements AutoCloseable {
 
-    private static final MdcScope NOOP = new MdcScope(null, null, null, null);
+    private static final MdcScope NOOP = new MdcScope(null, null);
 
     private final String[] keys;
     private final String[] previousValues;
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    private MdcScope(String[] keys, String[] previousValues, Void unused1, Void unused2) {
+    private MdcScope(String[] keys, String[] previousValues) {
         this.keys = keys;
         this.previousValues = previousValues;
-    }
-
-    private MdcScope(String[] keys, String[] previousValues) {
-        this(keys, previousValues, null, null);
     }
 
     /**

@@ -132,7 +132,7 @@ public class LogFieldCaptureAppender extends UnsynchronizedAppenderBase<ILogging
             }
             merge(entries, provider.beanName(), view.logger(), attributes, claimed, errors);
         }
-        return new FieldSnapshot(base.mdc(), attributes, errors, base.maskRules(), true);
+        return new FieldSnapshot(base.mdc(), attributes, errors, base.maskRules());
     }
 
     private static void merge(
