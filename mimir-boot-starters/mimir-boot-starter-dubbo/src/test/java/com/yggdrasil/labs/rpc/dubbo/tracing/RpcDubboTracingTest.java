@@ -93,6 +93,33 @@ class RpcDubboTracingTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"1,true", "yes,true", "0,false"})
+    void tracingSwitchUsesSpringBinderBooleanSemantics(String rawValue, boolean expectedEnabled) {
+        RecordingStrategy strategy = new RecordingStrategy();
+        new ApplicationContextRunner()
+                .withConfiguration(
+                        AutoConfigurations.of(
+                                RpcCoreAutoConfiguration.class,
+                                DubboAutoConfiguration.class,
+                                com.yggdrasil.labs.rpc.dubbo.config
+                                        .DubboTracingRegistryConfiguration.class))
+                .withPropertyValues("mimir.boot.tracing.enabled=" + rawValue)
+                .withBean(RpcTracingStrategy.class, () -> strategy)
+                .run(
+                        context -> {
+                            assertThat(context).hasNotFailed();
+                            assertThat(RpcDubboSupportHolder.current().tracingEnabled())
+                                    .isEqualTo(expectedEnabled);
+                            if (expectedEnabled) {
+                                assertThat(context).hasBean("rpcDubboObservationRegistryBridge");
+                            } else {
+                                assertThat(context)
+                                        .doesNotHaveBean("rpcDubboObservationRegistryBridge");
+                            }
+                        });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
         "false,true,1",
         "true,false,0",

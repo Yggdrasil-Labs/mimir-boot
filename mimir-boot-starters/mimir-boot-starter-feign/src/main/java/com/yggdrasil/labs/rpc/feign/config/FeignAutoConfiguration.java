@@ -13,10 +13,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.openfeign.FeignClientSpecification;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 import com.yggdrasil.labs.rpc.core.config.RpcCoreAutoConfiguration;
+import com.yggdrasil.labs.rpc.core.config.RpcTracingEnabledCondition;
 import com.yggdrasil.labs.rpc.core.hook.RpcHookChain;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracerBridge;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracingStrategy;
@@ -55,9 +57,7 @@ public class FeignAutoConfiguration {
                 "Creating RpcFeignCapability with enabled={}, contextPropagationEnabled={}",
                 properties.isEnabled(),
                 properties.isContextPropagationEnabled());
-        boolean tracingEnabled =
-                Boolean.TRUE.equals(
-                        environment.getProperty("mimir.boot.tracing.enabled", Boolean.class));
+        boolean tracingEnabled = RpcTracingEnabledCondition.isEnabled(environment);
         return new RpcFeignCapability(
                 hookChain,
                 tracerBridge,
@@ -80,7 +80,7 @@ public class FeignAutoConfiguration {
     static class TracingConfiguration {
         /** 旧三参 Capability Bean 也必须拥有策略，且不依赖可选的指标观察组件。 */
         @Bean
-        @ConditionalOnProperty(name = "mimir.boot.tracing.enabled", havingValue = "true")
+        @Conditional(RpcTracingEnabledCondition.class)
         static BeanPostProcessor rpcFeignTracingCapabilityPostProcessor(
                 ConfigurableListableBeanFactory beans) {
             return RpcFeignTracingConfiguration.tracingCapabilityPostProcessor(beans);
@@ -88,14 +88,14 @@ public class FeignAutoConfiguration {
 
         @Bean
         @ConditionalOnClass(name = "feign.micrometer.MicrometerObservationCapability")
-        @ConditionalOnProperty(name = "mimir.boot.tracing.enabled", havingValue = "true")
+        @Conditional(RpcTracingEnabledCondition.class)
         static BeanPostProcessor rpcFeignParentObservationPostProcessor(
                 ConfigurableListableBeanFactory beans) {
             return RpcFeignObservationConfiguration.rpcFeignObservationPostProcessor(beans);
         }
 
         @Bean
-        @ConditionalOnProperty(name = "mimir.boot.tracing.enabled", havingValue = "true")
+        @Conditional(RpcTracingEnabledCondition.class)
         FeignClientSpecification mimirFeignObservationSpecification() {
             return new FeignClientSpecification(
                     "default.mimirTracing",

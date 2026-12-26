@@ -9,10 +9,11 @@ import org.springframework.boot.actuate.autoconfigure.tracing.SpanExporters;
 import org.springframework.boot.actuate.autoconfigure.tracing.SpanProcessors;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
+
+import com.yggdrasil.labs.tracing.core.ConditionalOnTracingProperty;
 
 import io.micrometer.tracing.exporter.SpanReporter;
 
@@ -25,10 +26,7 @@ import io.micrometer.tracing.exporter.SpanReporter;
             "org.springframework.boot.actuate.autoconfigure.tracing.SdkTracerProviderBuilderCustomizer",
             "io.micrometer.tracing.otel.bridge.OtelTracer"
         })
-@ConditionalOnProperty(
-        prefix = "mimir.boot.tracing",
-        name = {"enabled", "export.enabled"},
-        havingValue = "true")
+@ConditionalOnTracingProperty({"mimir.boot.tracing.enabled", "mimir.boot.tracing.export.enabled"})
 public class TracingBootExporterAutoConfiguration {
     private static final Logger LOGGER =
             LoggerFactory.getLogger(TracingBootExporterAutoConfiguration.class);

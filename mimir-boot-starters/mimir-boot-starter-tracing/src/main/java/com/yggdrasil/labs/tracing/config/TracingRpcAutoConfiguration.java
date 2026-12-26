@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracingStrategy;
+import com.yggdrasil.labs.tracing.core.ConditionalOnTracingProperty;
 import com.yggdrasil.labs.tracing.core.TracingPipeline;
 import com.yggdrasil.labs.tracing.rpc.OtelRpcTracingStrategy;
 
@@ -20,7 +21,7 @@ import com.yggdrasil.labs.tracing.rpc.OtelRpcTracingStrategy;
         matchIfMissing = true)
 public class TracingRpcAutoConfiguration {
     @Bean
-    @ConditionalOnProperty(prefix = "mimir.boot.tracing", name = "enabled", havingValue = "true")
+    @ConditionalOnTracingProperty("mimir.boot.tracing.enabled")
     @ConditionalOnMissingBean
     RpcTracingStrategy mimirRpcTracingStrategy(TracingPipeline pipeline) {
         return new OtelRpcTracingStrategy(pipeline.tracer());

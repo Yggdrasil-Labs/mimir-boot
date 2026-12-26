@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 
 import com.yggdrasil.labs.rpc.core.config.RpcCoreAutoConfiguration;
+import com.yggdrasil.labs.rpc.core.config.RpcTracingEnabledCondition;
 import com.yggdrasil.labs.rpc.core.hook.RpcHookChain;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracerBridge;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracingStrategy;
@@ -58,9 +59,7 @@ public class DubboAutoConfiguration implements DisposableBean {
                 "Creating RpcDubboSupportHolder with enabled={}, contextPropagationEnabled={}",
                 properties.isEnabled(),
                 properties.isContextPropagationEnabled());
-        boolean tracingEnabled =
-                Boolean.TRUE.equals(
-                        environment.getProperty("mimir.boot.tracing.enabled", Boolean.class));
+        boolean tracingEnabled = RpcTracingEnabledCondition.isEnabled(environment);
         this.publishedSnapshot.set(
                 RpcDubboSupportHolder.publish(
                         hookChain,

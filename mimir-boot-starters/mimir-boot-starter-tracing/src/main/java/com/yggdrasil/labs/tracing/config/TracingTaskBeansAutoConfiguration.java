@@ -5,7 +5,6 @@ import java.util.function.UnaryOperator;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -14,6 +13,7 @@ import org.springframework.util.ClassUtils;
 
 import com.yggdrasil.labs.log.config.TaskContextPropagation;
 import com.yggdrasil.labs.log.task.MdcTasks;
+import com.yggdrasil.labs.tracing.core.ConditionalOnTracingProperty;
 import com.yggdrasil.labs.tracing.core.TracingPipeline;
 import com.yggdrasil.labs.tracing.task.TracingTasks;
 
@@ -21,7 +21,7 @@ import com.yggdrasil.labs.tracing.task.TracingTasks;
 @AutoConfiguration(
         after = TracingPipelineAutoConfiguration.class,
         beforeName = "com.yggdrasil.labs.log.config.MdcTaskExecutionAutoConfiguration")
-@ConditionalOnProperty(prefix = "mimir.boot.tracing", name = "enabled", havingValue = "true")
+@ConditionalOnTracingProperty("mimir.boot.tracing.enabled")
 public class TracingTaskBeansAutoConfiguration {
     private static final String MDC_TASKS_CLASS = "com.yggdrasil.labs.log.task.MdcTasks";
 

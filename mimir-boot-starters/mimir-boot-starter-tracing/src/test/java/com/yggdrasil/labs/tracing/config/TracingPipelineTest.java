@@ -383,6 +383,101 @@ class TracingPipelineTest {
                 .isNull();
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "MISSING,false",
+        "true,true",
+        "false,false",
+        "1,true",
+        "0,false",
+        "on,true",
+        "off,false",
+        "yes,true",
+        "no,false"
+    })
+    void tracingSwitchBindingMatchesAutoConfigurationAcrossStandardValues(
+            String rawValue, boolean expectedEnabled) {
+        var switchRunner =
+                new ApplicationContextRunner()
+                        .withConfiguration(
+                                AutoConfigurations.of(
+                                        TracingAutoConfiguration.class,
+                                        TracingPipelineAutoConfiguration.class,
+                                        TracingBootExporterAutoConfiguration.class,
+                                        TracingTaskBeansAutoConfiguration.class,
+                                        TracingRpcAutoConfiguration.class,
+                                        com.yggdrasil.labs.tracing.task
+                                                .TracingTaskExecutionAutoConfiguration.class,
+                                        org.springframework.boot.autoconfigure.task
+                                                .TaskExecutionAutoConfiguration.class,
+                                        com.yggdrasil.labs.log.config
+                                                .MdcTaskExecutionAutoConfiguration.class));
+        if (!"MISSING".equals(rawValue)) {
+            switchRunner =
+                    switchRunner.withPropertyValues("mimir.boot.tracing.enabled=" + rawValue);
+        }
+        switchRunner.run(
+                context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(TracingProperties.class).isEnabled())
+                            .isEqualTo(expectedEnabled);
+                    if (expectedEnabled) {
+                        assertThat(context).hasSingleBean(TracingPipeline.class);
+                        assertThat(context)
+                                .hasSingleBean(com.yggdrasil.labs.tracing.task.TracingTasks.class);
+                        assertThat(context).hasBean("tracingApplicationTaskExecutorPostProcessor");
+                        assertThat(context).hasBean("mimirRpcTracingStrategy");
+                    } else {
+                        assertThat(context).doesNotHaveBean(TracingPipeline.class);
+                        assertThat(context)
+                                .doesNotHaveBean(
+                                        com.yggdrasil.labs.tracing.task.TracingTasks.class);
+                        assertThat(context)
+                                .doesNotHaveBean("tracingApplicationTaskExecutorPostProcessor");
+                        assertThat(context).doesNotHaveBean("mimirRpcTracingStrategy");
+                    }
+                });
+    }
+
+    @Test
+    void tracingSwitchAcceptsEnvironmentStyleAliasesAndRejectsInvalidBoolean() {
+        var envRunner =
+                bootPipeline()
+                        .withConfiguration(
+                                AutoConfigurations.of(
+                                        TracingTaskBeansAutoConfiguration.class,
+                                        TracingRpcAutoConfiguration.class,
+                                        com.yggdrasil.labs.tracing.task
+                                                .TracingTaskExecutionAutoConfiguration.class))
+                        .withInitializer(
+                                context ->
+                                        context.getEnvironment()
+                                                .getPropertySources()
+                                                .addFirst(
+                                                        new org.springframework.core.env
+                                                                .SystemEnvironmentPropertySource(
+                                                                "test-env",
+                                                                Map.of(
+                                                                        "MIMIR_BOOT_TRACING_ENABLED",
+                                                                        "1",
+                                                                        "MIMIR_BOOT_TRACING_EXPORT_ENABLED",
+                                                                        "yes"))));
+        envRunner.run(
+                context -> {
+                    assertThat(context).hasNotFailed();
+                    TracingProperties properties = context.getBean(TracingProperties.class);
+                    assertThat(properties.isEnabled()).isTrue();
+                    assertThat(properties.getExport().isEnabled()).isTrue();
+                    assertThat(context).hasSingleBean(TracingPipeline.class);
+                    assertThat(context).hasBean("mimirExporterCustomizer");
+                    assertThat(context)
+                            .hasSingleBean(com.yggdrasil.labs.tracing.task.TracingTasks.class);
+                });
+
+        runner.withPropertyValues("mimir.boot.tracing.enabled=maybe")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
     private ApplicationContextRunner bootPipeline() {
         return runner.withConfiguration(
                         AutoConfigurations.of(

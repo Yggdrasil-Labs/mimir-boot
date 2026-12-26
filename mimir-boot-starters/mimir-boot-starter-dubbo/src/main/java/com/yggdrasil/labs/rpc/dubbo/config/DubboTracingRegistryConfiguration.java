@@ -13,7 +13,9 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 
+import com.yggdrasil.labs.rpc.core.config.RpcTracingEnabledCondition;
 import com.yggdrasil.labs.rpc.dubbo.support.RpcDubboSupportHolder;
 
 import io.micrometer.observation.ObservationRegistry;
@@ -28,7 +30,7 @@ import io.micrometer.observation.ObservationRegistry;
         matchIfMissing = true)
 public class DubboTracingRegistryConfiguration {
     @Bean
-    @ConditionalOnProperty(prefix = "mimir.boot.tracing", name = "enabled", havingValue = "true")
+    @Conditional(RpcTracingEnabledCondition.class)
     static BeanPostProcessor rpcDubboObservationRegistryBridge(
             ListableBeanFactory beanFactory,
             ObjectProvider<ObservationRegistry> registries,

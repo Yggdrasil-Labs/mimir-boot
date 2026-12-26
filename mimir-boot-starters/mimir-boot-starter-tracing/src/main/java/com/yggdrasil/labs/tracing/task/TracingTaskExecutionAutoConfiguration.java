@@ -10,7 +10,6 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnThreading;
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.autoconfigure.thread.Threading;
@@ -19,6 +18,8 @@ import org.springframework.boot.task.ThreadPoolTaskExecutorCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+
+import com.yggdrasil.labs.tracing.core.ConditionalOnTracingProperty;
 
 /** 仅向 Boot 默认平台执行器安装追踪与 MDC 的组合装饰器。 */
 @AutoConfiguration(
@@ -29,7 +30,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
         before = TaskExecutionAutoConfiguration.class,
         beforeName = "com.yggdrasil.labs.log.config.MdcTaskExecutionAutoConfiguration")
 @ConditionalOnClass(ThreadPoolTaskExecutor.class)
-@ConditionalOnProperty(prefix = "mimir.boot.tracing", name = "enabled", havingValue = "true")
+@ConditionalOnTracingProperty("mimir.boot.tracing.enabled")
 public class TracingTaskExecutionAutoConfiguration {
     private static final Logger LOGGER =
             LoggerFactory.getLogger(TracingTaskExecutionAutoConfiguration.class);
