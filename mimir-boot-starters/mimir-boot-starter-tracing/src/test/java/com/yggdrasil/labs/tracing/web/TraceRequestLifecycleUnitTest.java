@@ -190,4 +190,154 @@ class TraceRequestLifecycleUnitTest {
             org.slf4j.MDC.clear();
         }
     }
+
+    @Test
+    void errorHandlerFailureStillStopsObservationOnceAndCleansContext() {
+        var data = InMemorySpanExporter.create();
+        var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        var stopCount = new java.util.concurrent.atomic.AtomicInteger();
+        var errorHandlerFailure = new IllegalStateException("onError boom");
+        try (var provider =
+                SdkTracerProvider.builder()
+                        .addSpanProcessor(SimpleSpanProcessor.create(data))
+                        .build()) {
+            ObservationRegistry registry = ObservationRegistry.create();
+            registry.observationConfig()
+                    .observationHandler(new TraceObservationHandler(provider.get("test")))
+                    .observationHandler(
+                            new io.micrometer.core.instrument.observation
+                                    .DefaultMeterObservationHandler(meters))
+                    .observationHandler(
+                            new io.micrometer.observation.ObservationHandler<
+                                    Observation.Context>() {
+                                @Override
+                                public boolean supportsContext(Observation.Context ctx) {
+                                    return true;
+                                }
+
+                                @Override
+                                public void onError(Observation.Context ctx) {
+                                    throw errorHandlerFailure;
+                                }
+
+                                @Override
+                                public void onStop(Observation.Context ctx) {
+                                    stopCount.incrementAndGet();
+                                }
+                            });
+
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/orders/2");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            var context = new ServerRequestObservationContext(request, response);
+            Observation observation =
+                    Observation.start("http.server.requests", () -> context, registry);
+
+            var lifecycle = new TraceRequestLifecycle(observation, context, "req-err-stop");
+            request.setAttribute(TraceRequestLifecycle.ATTRIBUTE, lifecycle);
+            request.setAttribute(
+                    org.springframework.web.filter.ServerHttpObservationFilter
+                            .CURRENT_OBSERVATION_CONTEXT_ATTRIBUTE,
+                    context);
+            lifecycle.traceContext(
+                    Context.current()
+                            .with(
+                                    observation
+                                            .getContextView()
+                                            .getRequired(io.opentelemetry.api.trace.Span.class)));
+            lifecycle.error(new IllegalArgumentException("request failure"));
+
+            assertThatThrownBy(() -> lifecycle.finish(request, response))
+                    .isSameAs(errorHandlerFailure);
+            lifecycle.finish(request, response);
+
+            assertThat(stopCount).hasValue(1);
+            assertThat(data.getFinishedSpanItems()).hasSize(1);
+            assertThat(meters.get("http.server.requests").timer().count()).isEqualTo(1);
+            assertThat(request.getAttribute(TraceRequestLifecycle.ATTRIBUTE)).isNull();
+            assertThat(
+                            request.getAttribute(
+                                    org.springframework.web.filter.ServerHttpObservationFilter
+                                            .CURRENT_OBSERVATION_CONTEXT_ATTRIBUTE))
+                    .isNull();
+            assertThat(org.slf4j.MDC.get("traceId")).isNull();
+            assertThat(org.slf4j.MDC.get("spanId")).isNull();
+            assertThat(org.slf4j.MDC.get("requestId")).isNull();
+            assertThat(io.opentelemetry.api.trace.Span.current().getSpanContext().isValid())
+                    .isFalse();
+        } finally {
+            org.slf4j.MDC.clear();
+        }
+    }
+
+    @Test
+    void multipleFailuresAcrossCompletionErrorAndStopKeepPrimaryAndSuppressOthers() {
+        var data = InMemorySpanExporter.create();
+        var stopCount = new java.util.concurrent.atomic.AtomicInteger();
+        var callbackFailure = new IllegalStateException("callback boom");
+        var errorFailure = new IllegalStateException("error boom");
+        var stopFailure = new IllegalStateException("stop boom");
+        try (var provider =
+                SdkTracerProvider.builder()
+                        .addSpanProcessor(SimpleSpanProcessor.create(data))
+                        .build()) {
+            ObservationRegistry registry = ObservationRegistry.create();
+            registry.observationConfig()
+                    .observationHandler(new TraceObservationHandler(provider.get("test")))
+                    .observationHandler(
+                            new io.micrometer.observation.ObservationHandler<
+                                    Observation.Context>() {
+                                @Override
+                                public boolean supportsContext(Observation.Context ctx) {
+                                    return true;
+                                }
+
+                                @Override
+                                public void onError(Observation.Context ctx) {
+                                    throw errorFailure;
+                                }
+
+                                @Override
+                                public void onStop(Observation.Context ctx) {
+                                    stopCount.incrementAndGet();
+                                    throw stopFailure;
+                                }
+                            });
+
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/orders/3");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            var context = new ServerRequestObservationContext(request, response);
+            Observation observation =
+                    Observation.start("http.server.requests", () -> context, registry);
+
+            var lifecycle = new TraceRequestLifecycle(observation, context, "req-multi-err");
+            request.setAttribute(TraceRequestLifecycle.ATTRIBUTE, lifecycle);
+            lifecycle.traceContext(
+                    Context.current()
+                            .with(
+                                    observation
+                                            .getContextView()
+                                            .getRequired(io.opentelemetry.api.trace.Span.class)));
+            lifecycle.error(new IllegalArgumentException("request failure"));
+            lifecycle.onCompletion(
+                    () -> {
+                        throw callbackFailure;
+                    });
+
+            assertThatThrownBy(() -> lifecycle.finish(request, response))
+                    .isSameAs(callbackFailure)
+                    .satisfies(
+                            thrown ->
+                                    assertThat(thrown.getSuppressed())
+                                            .containsExactly(errorFailure, stopFailure));
+
+            assertThat(stopCount).hasValue(1);
+            assertThat(request.getAttribute(TraceRequestLifecycle.ATTRIBUTE)).isNull();
+            assertThat(org.slf4j.MDC.get("traceId")).isNull();
+            assertThat(org.slf4j.MDC.get("requestId")).isNull();
+            assertThat(io.opentelemetry.api.trace.Span.current().getSpanContext().isValid())
+                    .isFalse();
+        } finally {
+            org.slf4j.MDC.clear();
+        }
+    }
 }

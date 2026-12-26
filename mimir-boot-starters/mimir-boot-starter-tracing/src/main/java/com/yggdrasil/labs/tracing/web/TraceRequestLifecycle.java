@@ -149,17 +149,29 @@ final class TraceRequestLifecycle implements AsyncListener {
             context.setResponse(response);
             // ERROR 页的映射不能覆盖业务请求的低基数路由。
             context.setPathPattern(completion.pathPattern());
-            RuntimeException callbackFailure = runCompletionActions(completion.actions());
+            RuntimeException primaryFailure = runCompletionActions(completion.actions());
             Observation observation = completion.observation();
             if (!observation.isNoop()) {
-                recordHttpResult(request, response, completion);
-                if (context.getError() != null) {
-                    observation.error(context.getError());
+                try {
+                    recordHttpResult(request, response, completion);
+                } catch (RuntimeException error) {
+                    primaryFailure = collectFailure(primaryFailure, error);
                 }
-                observation.stop();
+                if (context.getError() != null) {
+                    try {
+                        observation.error(context.getError());
+                    } catch (RuntimeException error) {
+                        primaryFailure = collectFailure(primaryFailure, error);
+                    }
+                }
+                try {
+                    observation.stop();
+                } catch (RuntimeException error) {
+                    primaryFailure = collectFailure(primaryFailure, error);
+                }
             }
-            if (callbackFailure != null) {
-                throw callbackFailure;
+            if (primaryFailure != null) {
+                throw primaryFailure;
             }
         } finally {
             request.removeAttribute(ATTRIBUTE);
@@ -202,14 +214,23 @@ final class TraceRequestLifecycle implements AsyncListener {
             try {
                 action.run();
             } catch (RuntimeException error) {
-                if (callbackFailure == null) {
-                    callbackFailure = error;
-                } else {
-                    callbackFailure.addSuppressed(error);
-                }
+                callbackFailure = collectFailure(callbackFailure, error);
             }
         }
         return callbackFailure;
+    }
+
+    // 按异常对象身份排除自抑制。
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private static RuntimeException collectFailure(
+            RuntimeException primary, RuntimeException additional) {
+        if (primary == null) {
+            return additional;
+        }
+        if (primary != additional) {
+            primary.addSuppressed(additional);
+        }
+        return primary;
     }
 
     private static void recordHttpResult(
