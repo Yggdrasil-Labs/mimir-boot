@@ -76,7 +76,7 @@
 
         <!-- 序列化相关 -->
         <kryo.version>5.7.1</kryo.version>
-        <protobuf.version>4.36.2</protobuf.version>
+        <protobuf.version>4.37.1</protobuf.version>
 
         <!-- 网络相关 -->
         <okhttp.version>5.5.1</okhttp.version>
