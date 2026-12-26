@@ -418,4 +418,98 @@ class ConfigDecryptProcessorTest {
         assertEquals("localhost", environment.getProperty("db1.host"));
         assertEquals("remote-host", environment.getProperty("db2.host"));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "ENC({VALID})ENC()",
+                "ENC()ENC({VALID})",
+                "ENC({VALID})ENC(",
+                "ENC(unclosed",
+                "enc({VALID})Enc()",
+                "prefix-ENC({VALID})-ENC(mid"
+            })
+    void shouldRejectMixedMalformedMarkersWithoutLeakingCiphertext(String template) {
+        String valid = ConfigCryptoUtils.encrypt("ok", testKey);
+        String value = template.replace("{VALID}", valid);
+        environment
+                .getPropertySources()
+                .addFirst(new MapPropertySource("test", Map.of("test.mixed", value)));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(ConfigDecryptProcessor.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> new ConfigDecryptProcessor(properties).process(environment));
+            assertTrue(
+                    appender.list.stream()
+                            .map(ILoggingEvent::getFormattedMessage)
+                            .noneMatch(message -> message.contains(valid)));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void shouldRejectMalformedCustomPrefixMarker() {
+        properties.setPrefix("SECRET");
+        String valid = ConfigCryptoUtils.encrypt("ok", testKey);
+        environment
+                .getPropertySources()
+                .addFirst(
+                        new MapPropertySource(
+                                "test", Map.of("test.key", "SECRET(" + valid + ")SECRET(")));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> new ConfigDecryptProcessor(properties).process(environment));
+    }
+
+    @Test
+    void shouldAllowPlaintextContainingMarkerWithoutRescanning() {
+        String encryptedWithMarkerText = ConfigCryptoUtils.encrypt("literal-ENC(abc)", testKey);
+        String second = ConfigCryptoUtils.encrypt("tail", testKey);
+        environment
+                .getPropertySources()
+                .addFirst(
+                        new MapPropertySource(
+                                "test",
+                                Map.of(
+                                        "test.key",
+                                        "enc("
+                                                + encryptedWithMarkerText
+                                                + ")/Enc("
+                                                + second
+                                                + ")")));
+
+        new ConfigDecryptProcessor(properties).process(environment);
+
+        assertEquals("literal-ENC(abc)/tail", environment.getProperty("test.key"));
+    }
+
+    @Test
+    void shouldPreservePreviousDecryptedOverlayWhenRefreshContainsMalformedMarkerAndRecover() {
+        Map<String, Object> raw = new HashMap<>();
+        String initial = ConfigCryptoUtils.encrypt("v1-secret", testKey);
+        raw.put("app.secret", "ENC(" + initial + ")");
+        environment.getPropertySources().addFirst(new MapPropertySource("nacos", raw));
+
+        ConfigDecryptProcessor processor = new ConfigDecryptProcessor(properties);
+        processor.process(environment);
+        assertEquals("v1-secret", environment.getProperty("app.secret"));
+
+        String badMix = "ENC(" + ConfigCryptoUtils.encrypt("v2-partial", testKey) + ")ENC()";
+        raw.put("app.secret", badMix);
+        assertThrows(IllegalStateException.class, () -> processor.process(environment));
+        assertEquals("v1-secret", environment.getProperty("app.secret"));
+
+        String fixed = ConfigCryptoUtils.encrypt("v2-secret", testKey);
+        raw.put("app.secret", "ENC(" + fixed + ")");
+        processor.process(environment);
+        assertEquals("v2-secret", environment.getProperty("app.secret"));
+    }
 }
