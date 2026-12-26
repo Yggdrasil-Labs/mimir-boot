@@ -3,6 +3,7 @@ package com.yggdrasil.labs.test.util;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import org.slf4j.LoggerFactory;
 
@@ -36,8 +37,10 @@ import ch.qos.logback.core.read.ListAppender;
  */
 public final class LogTestUtils {
 
-    private static final Map<ListAppender<ILoggingEvent>, LoggerState> LOGGER_STATES =
-            Collections.synchronizedMap(new IdentityHashMap<>());
+    private static final Object STATE_LOCK = new Object();
+    private static final Map<Logger, LoggerCaptureState> LOGGER_STATES = new IdentityHashMap<>();
+    private static final Map<ListAppender<ILoggingEvent>, Logger> APPENDER_LOGGERS =
+            new IdentityHashMap<>();
 
     private LogTestUtils() {
         // 工具类，禁止实例化
@@ -54,13 +57,20 @@ public final class LogTestUtils {
         Logger logger = context.getLogger(loggerName);
 
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        LOGGER_STATES.put(
-                appender, new LoggerState(logger, logger.getLevel(), logger.isAdditive()));
         appender.setContext(context);
         appender.start();
-        logger.addAppender(appender);
-        logger.setLevel(Level.TRACE);
-        logger.setAdditive(false);
+        synchronized (STATE_LOCK) {
+            LoggerCaptureState state =
+                    LOGGER_STATES.computeIfAbsent(
+                            logger,
+                            target ->
+                                    new LoggerCaptureState(target.getLevel(), target.isAdditive()));
+            state.add(appender);
+            APPENDER_LOGGERS.put(appender, logger);
+            logger.addAppender(appender);
+            logger.setLevel(Level.TRACE);
+            logger.setAdditive(false);
+        }
 
         return appender;
     }
@@ -90,16 +100,28 @@ public final class LogTestUtils {
         if (appender == null) {
             return;
         }
-        LoggerState state = LOGGER_STATES.remove(appender);
-        if (logger != null) {
-            logger.detachAppender(appender);
-        }
-        appender.stop();
-        if (appender.list != null) {
-            appender.list.clear();
-        }
-        if (state != null) {
-            state.restore();
+        synchronized (STATE_LOCK) {
+            Logger trackedLogger = APPENDER_LOGGERS.remove(appender);
+            if (logger != null) {
+                logger.detachAppender(appender);
+            }
+            if (trackedLogger != null) {
+                trackedLogger.detachAppender(appender);
+            }
+            appender.stop();
+            if (appender.list != null) {
+                appender.list.clear();
+            }
+            if (trackedLogger != null) {
+                LoggerCaptureState state = LOGGER_STATES.get(trackedLogger);
+                if (state != null) {
+                    state.remove(appender);
+                    if (state.isEmpty()) {
+                        LOGGER_STATES.remove(trackedLogger);
+                        state.restore(trackedLogger);
+                    }
+                }
+            }
         }
     }
 
@@ -192,11 +214,32 @@ public final class LogTestUtils {
         return appender.list.size();
     }
 
-    private record LoggerState(Logger logger, Level level, boolean additive) {
+    private static final class LoggerCaptureState {
+        private final Level originalLevel;
+        private final boolean originalAdditive;
+        private final Set<ListAppender<ILoggingEvent>> activeAppenders =
+                Collections.newSetFromMap(new IdentityHashMap<>());
 
-        private void restore() {
-            logger.setLevel(level);
-            logger.setAdditive(additive);
+        private LoggerCaptureState(Level originalLevel, boolean originalAdditive) {
+            this.originalLevel = originalLevel;
+            this.originalAdditive = originalAdditive;
+        }
+
+        private void add(ListAppender<ILoggingEvent> appender) {
+            activeAppenders.add(appender);
+        }
+
+        private void remove(ListAppender<ILoggingEvent> appender) {
+            activeAppenders.remove(appender);
+        }
+
+        private boolean isEmpty() {
+            return activeAppenders.isEmpty();
+        }
+
+        private void restore(Logger logger) {
+            logger.setLevel(originalLevel);
+            logger.setAdditive(originalAdditive);
         }
     }
 }
