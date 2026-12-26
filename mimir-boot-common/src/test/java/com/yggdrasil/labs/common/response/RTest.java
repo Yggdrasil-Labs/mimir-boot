@@ -65,7 +65,7 @@ class RTest {
         assertEquals("M", r.getMessage());
         assertEquals("D", r.getData());
         assertNotNull(r.getTimestamp());
-        assertTrue(r.getTimestamp() > 0L);
+        assertEpochMillisNearNow(r.getTimestamp());
         r.setTimestamp(1700000000000L);
         assertEquals(1700000000000L, r.getTimestamp());
     }
@@ -172,5 +172,13 @@ class RTest {
                 return message;
             }
         };
+    }
+
+    private static void assertEpochMillisNearNow(long timestamp) {
+        long currentTimeMillis = System.currentTimeMillis();
+        assertTrue(timestamp > 1_000_000_000_000L, "时间戳应为 Unix epoch 毫秒: " + timestamp);
+        assertTrue(
+                Math.abs(currentTimeMillis - timestamp) < 5_000L,
+                "时间戳应接近当前时间: timestamp=" + timestamp + ", now=" + currentTimeMillis);
     }
 }
