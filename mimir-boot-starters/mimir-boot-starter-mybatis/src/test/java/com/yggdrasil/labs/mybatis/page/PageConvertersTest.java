@@ -139,4 +139,23 @@ class PageConvertersTest extends BaseUnitTest {
         AssertUtils.assertEquals(1000L, result.getPageSize());
         AssertUtils.assertEquals(1000, result.getData().size());
     }
+
+    @Test
+    void testToMybatisPageAllowsMaxValidOffsetAndRejectsFirstOverflow() {
+        long maxValidPageForSize2 = Long.MAX_VALUE / 2L + 1L;
+        PageRequest maxSize2 = new PageRequest(maxValidPageForSize2, 2L);
+        Page<String> validPage2 = PageConverters.toMybatisPage(maxSize2);
+        assertEquals(maxValidPageForSize2, validPage2.getCurrent());
+        assertEquals(2L, validPage2.getSize());
+
+        long maxValidPageForSize1000 = Long.MAX_VALUE / 1000L + 1L;
+        PageRequest maxSize1000 = new PageRequest(maxValidPageForSize1000, 1000L);
+        Page<String> validPage1000 = PageConverters.toMybatisPage(maxSize1000);
+        assertEquals(maxValidPageForSize1000, validPage1000.getCurrent());
+        assertEquals(1000L, validPage1000.getSize());
+
+        PageRequest firstOverflow = new PageRequest(maxValidPageForSize2 + 1L, 2L);
+        assertThrows(
+                IllegalArgumentException.class, () -> PageConverters.toMybatisPage(firstOverflow));
+    }
 }
