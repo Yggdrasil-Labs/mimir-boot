@@ -16,6 +16,51 @@
   <rule ref="category/java/bestpractices.xml/UseTryWithResources"/>
   <!-- 检查声明或赋值后未使用的局部变量，减少无效的测试准备。 -->
   <rule ref="category/java/bestpractices.xml/UnusedLocalVariable"/>
+  <!-- 独立规则名使通用 unused 抑制不再跳过检查。保留旧规则名的直接抑制和序列化固定签名。 -->
+  <rule ref="category/java/bestpractices.xml/UnusedFormalParameter" name="AvoidUnusedPrivateParameter">
+    <properties>
+      <property name="violationSuppressXPath">
+        <value><![CDATA[
+          ancestor::*/ModifierList/Annotation[pmd-java:typeIsExactly('java.lang.SuppressWarnings')]
+            /AnnotationMemberList/MemberValuePair/(. | MemberValueArrayInitializer)/StringLiteral[@ConstValue = 'PMD.UnusedFormalParameter']
+          | ../../../self::MethodDeclaration[@Visibility = 'private' and @Void = true() and @Static = false() and @Arity = 1][
+            (@Name = 'readObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectInputStream')])
+            or (@Name = 'writeObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectOutputStream')])
+          ][../../self::ClassDeclaration[
+            pmd-java:typeIs('java.io.Serializable') and not(pmd-java:typeIs('java.io.Externalizable'))
+          ]]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidPlaceholderParameter" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请删除私有方法或构造器中没有使用的占位参数。">
+    <description>补查内置规则按 unused、ignored 前缀跳过的私有形参。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="violationSuppressXPath">
+        <value><![CDATA[
+          ../../../self::MethodDeclaration[@Visibility = 'private' and @Void = true() and @Static = false() and @Arity = 1][
+            (@Name = 'readObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectInputStream')])
+            or (@Name = 'writeObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectOutputStream')])
+          ][../../self::ClassDeclaration[
+            pmd-java:typeIs('java.io.Serializable') and not(pmd-java:typeIs('java.io.Externalizable'))
+          ]]
+        ]]></value>
+      </property>
+      <property name="xpath">
+        <value><![CDATA[
+          //*[self::MethodDeclaration or self::ConstructorDeclaration][@Visibility = 'private'][Block or ConstructorBody]
+            /FormalParameters/FormalParameter/VariableId[
+              starts-with(@Name, 'ignored') or starts-with(@Name, 'unused')
+            ][not(@Name = ../../../(Block | ConstructorBody)//VariableAccess[
+              not(parent::AssignmentExpression[@Operator = '=']/*[1] is .)
+            ]/@Name)]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
   <!-- 检查逻辑运算符写反的空值判断，避免判断本身触发空指针异常。 -->
   <rule ref="category/java/errorprone.xml/BrokenNullCheck"/>
   <!-- 检查空 catch 块，避免无意吞掉异常而让测试通过。 -->
