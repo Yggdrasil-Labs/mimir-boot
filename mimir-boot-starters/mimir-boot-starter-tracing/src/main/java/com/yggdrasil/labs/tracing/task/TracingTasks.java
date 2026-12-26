@@ -6,6 +6,7 @@ import java.util.function.UnaryOperator;
 import org.slf4j.MDC;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.util.Assert;
+import org.springframework.util.ClassUtils;
 
 import com.yggdrasil.labs.tracing.core.TraceMdcScope;
 import com.yggdrasil.labs.tracing.core.TraceScope;
@@ -24,6 +25,8 @@ import io.opentelemetry.context.Context;
  */
 public final class TracingTasks {
     private static final String REQUEST_ID = "requestId";
+    private static final String MDC_TASK_DECORATOR_CLASS =
+            "com.yggdrasil.labs.log.task.MdcTaskDecorator";
     private final ObservationRegistry registry;
     private final UnaryOperator<TaskDecorator> mdcOuter;
 
@@ -61,15 +64,44 @@ public final class TracingTasks {
         if (business instanceof TracingTaskDecorator decorated && decorated.owner.equals(this)) {
             return business;
         }
+        boolean legacyMdc =
+                business != null
+                        && ClassUtils.isPresent(
+                                MDC_TASK_DECORATOR_CLASS, TracingTasks.class.getClassLoader())
+                        && LogMdcDecoratorBridge.isLegacyMdcDecorator(business);
+        TaskDecorator effectiveBusiness =
+                legacyMdc ? LogMdcDecoratorBridge.unwrapBusiness(business) : business;
         TaskDecorator tracing =
                 runnable -> {
                     Assert.notNull(runnable, "runnable 不能为 null");
                     Snapshot snapshot =
                             new Snapshot(Span.current().getSpanContext(), MDC.get(REQUEST_ID));
-                    Runnable inner = business == null ? runnable : business.decorate(runnable);
+                    Runnable inner =
+                            effectiveBusiness == null
+                                    ? runnable
+                                    : effectiveBusiness.decorate(runnable);
                     return () -> run(snapshot, inner);
                 };
-        return new TracingTaskDecorator(this, mdcOuter.apply(tracing));
+        TaskDecorator outer = mdcOuter.apply(tracing);
+        if (legacyMdc) {
+            // MdcTasks.compose 对已有外层幂等，保证全量 MDC 始终位于追踪身份外层且仅包装一次。
+            outer = LogMdcDecoratorBridge.ensureOuterMdc(outer);
+        }
+        return new TracingTaskDecorator(this, outer);
+    }
+
+    private static final class LogMdcDecoratorBridge {
+        private static boolean isLegacyMdcDecorator(TaskDecorator decorator) {
+            return decorator instanceof com.yggdrasil.labs.log.task.MdcTaskDecorator;
+        }
+
+        private static TaskDecorator unwrapBusiness(TaskDecorator decorator) {
+            return ((com.yggdrasil.labs.log.task.MdcTaskDecorator) decorator).unwrapBusiness();
+        }
+
+        private static TaskDecorator ensureOuterMdc(TaskDecorator decorator) {
+            return com.yggdrasil.labs.log.task.MdcTasks.compose(decorator);
+        }
     }
 
     @SuppressWarnings({

@@ -450,4 +450,134 @@ class TracingTaskExecutionAutoConfigurationTest {
             return executor -> executor.setTaskDecorator(tasks.compose(recording()));
         }
     }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "false,false",
+        "false,true",
+        "true,false",
+        "true,true"
+    })
+    void legacy_mdc_decorator_stays_outer_without_overwriting_tracing_identity(
+            boolean fullMdcEnabled, boolean withBusiness) {
+        var decoratorRunner =
+                runner.withPropertyValues("mimir.boot.log.mdc.enabled=" + fullMdcEnabled)
+                        .withBean(
+                                "legacyMdcDecorator",
+                                TaskDecorator.class,
+                                () ->
+                                        withBusiness
+                                                ? com.yggdrasil.labs.log.task.MdcTasks.compose(
+                                                        recording())
+                                                : new com.yggdrasil.labs.log.task
+                                                        .MdcTaskDecorator());
+        decoratorRunner.run(
+                context -> {
+                    ThreadPoolTaskExecutor executor = executor(context);
+                    // 场景 1：有效 Span + 缺失 traceId/spanId
+                    try (Scope ignored = Span.wrap(PARENT).makeCurrent()) {
+                        MDC.put("requestId", "req-missing");
+                        MDC.put("tenantId", "tenant-a");
+                        Seen body =
+                                executor.submit(
+                                                () -> {
+                                                    Seen captured = Seen.capture("body");
+                                                    EVENTS.add(captured);
+                                                    return captured;
+                                                })
+                                        .get(5, TimeUnit.SECONDS);
+                        assertLegacyRun(executor, body, withBusiness, "req-missing", "tenant-a");
+                    } finally {
+                        MDC.clear();
+                    }
+                    EVENTS.clear();
+
+                    // 场景 2：有效 Span + 过期 traceId/spanId，且任务抛出异常
+                    try (Scope ignored = Span.wrap(PARENT).makeCurrent()) {
+                        MDC.put("traceId", "stale-trace");
+                        MDC.put("spanId", "stale-span");
+                        MDC.put("requestId", "req-stale");
+                        MDC.put("tenantId", "tenant-b");
+                        org.assertj.core.api.Assertions.assertThatThrownBy(
+                                        () ->
+                                                executor.submit(
+                                                                () -> {
+                                                                    EVENTS.add(
+                                                                            Seen.capture("body"));
+                                                                    throw new IllegalStateException(
+                                                                            "task boom");
+                                                                })
+                                                        .get(5, TimeUnit.SECONDS))
+                                .hasCauseInstanceOf(IllegalStateException.class);
+                        Seen body =
+                                EVENTS.stream()
+                                        .filter(event -> "body".equals(event.phase()))
+                                        .findFirst()
+                                        .orElseThrow();
+                        assertLegacyRun(executor, body, withBusiness, "req-stale", "tenant-b");
+                    } finally {
+                        MDC.clear();
+                    }
+                    EVENTS.clear();
+
+                    // 场景 3：无有效 Span + 残留过期 traceId/spanId，任务内不得被旧 MDC 污染
+                    MDC.put("traceId", "stale-trace");
+                    MDC.put("spanId", "stale-span");
+                    MDC.put("requestId", "req-no-span");
+                    MDC.put("tenantId", "tenant-c");
+                    Seen noSpanBody =
+                            executor.submit(
+                                            () -> {
+                                                Seen captured = Seen.capture("body");
+                                                EVENTS.add(captured);
+                                                return captured;
+                                            })
+                                    .get(5, TimeUnit.SECONDS);
+                    assertThat(noSpanBody.context().isValid()).isFalse();
+                    assertThat(noSpanBody.traceId()).isNull();
+                    assertThat(noSpanBody.spanId()).isNull();
+                    assertThat(noSpanBody.requestId()).isEqualTo("req-no-span");
+                    assertThat(noSpanBody.tenant()).isEqualTo("tenant-c");
+                    assertWorkerRestored(executor);
+                });
+    }
+
+    private static void assertLegacyRun(
+            ThreadPoolTaskExecutor executor,
+            Seen body,
+            boolean withBusiness,
+            String requestId,
+            String tenant)
+            throws Exception {
+        assertThat(body.context()).isEqualTo(PARENT);
+        assertThat(body.traceId()).isEqualTo(PARENT.getTraceId());
+        assertThat(body.spanId()).isEqualTo(PARENT.getSpanId());
+        assertThat(body.requestId()).isEqualTo(requestId);
+        assertThat(body.tenant()).isEqualTo(tenant);
+        if (withBusiness) {
+            assertThat(EVENTS).extracting(Seen::phase).containsExactly("before", "body", "after");
+            assertThat(EVENTS)
+                    .allSatisfy(
+                            seen -> {
+                                assertThat(seen.traceId()).isEqualTo(PARENT.getTraceId());
+                                assertThat(seen.spanId()).isEqualTo(PARENT.getSpanId());
+                                assertThat(seen.requestId()).isEqualTo(requestId);
+                                assertThat(seen.tenant()).isEqualTo(tenant);
+                            });
+        } else {
+            assertThat(EVENTS).extracting(Seen::phase).containsExactly("body");
+        }
+        assertWorkerRestored(executor);
+    }
+
+    private static void assertWorkerRestored(ThreadPoolTaskExecutor executor) throws Exception {
+        FutureTask<Seen> barrier = new FutureTask<>(() -> Seen.capture("restored"));
+        executor.getThreadPoolExecutor().getQueue().put(barrier);
+        Seen restored = barrier.get(5, TimeUnit.SECONDS);
+        assertThat(restored.context().isValid()).isFalse();
+        assertThat(restored.traceId()).isNull();
+        assertThat(restored.spanId()).isNull();
+        assertThat(restored.requestId()).isNull();
+        assertThat(restored.tenant()).isNull();
+    }
 }
