@@ -429,14 +429,37 @@ class AccessLogFilterTest extends BaseUnitTest {
     @Test
     void logsAsyncTimeoutExactlyOnce() throws Exception {
         AsyncContext asyncContext = mock(AsyncContext.class);
-        AsyncListener listener = startAsyncRequest("/api/async-timeout", 503, asyncContext);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getRequestURI()).thenReturn("/api/async-timeout");
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getHeader("User-Agent")).thenReturn("JUnit");
+        when(request.getRemoteAddr()).thenReturn("192.168.1.100");
+        when(request.isAsyncStarted()).thenReturn(true);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        response.setStatus(200);
+        when(request.getAsyncContext()).thenReturn(asyncContext);
+
+        filter.doFilter(request, response, (servletRequest, servletResponse) -> {});
+
+        ArgumentCaptor<AsyncListener> listenerCaptor = ArgumentCaptor.forClass(AsyncListener.class);
+        verify(asyncContext).addListener(listenerCaptor.capture());
+        AsyncListener listener = listenerCaptor.getValue();
+
         listener.onTimeout(new AsyncEvent(asyncContext));
+        AssertUtils.assertLogSize(listAppender, 0);
+
+        response.setStatus(503);
         listener.onError(new AsyncEvent(asyncContext, new IllegalStateException("late")));
+        AssertUtils.assertLogSize(listAppender, 0);
+
+        listener.onComplete(new AsyncEvent(asyncContext));
 
         AssertUtils.assertLogSize(listAppender, 1);
         ILoggingEvent event = listAppender.list.get(0);
+        assertEquals(Level.ERROR, event.getLevel());
         assertStructuredAccessFields(event, "/api/async-timeout", 503, "TIMEOUT", "ASYNC_TIMEOUT");
         String message = event.getFormattedMessage();
+        assertTrue(message.contains("Status=[503]"));
         assertTrue(message.contains("Outcome=[TIMEOUT]"));
         assertTrue(message.contains("ErrorType=[ASYNC_TIMEOUT]"));
     }
