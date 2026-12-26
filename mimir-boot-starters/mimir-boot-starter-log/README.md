@@ -692,6 +692,7 @@ ThreadPoolTaskExecutor orderExecutor(ObjectProvider<TaskDecorator> decorators) {
 ```
 
 - 默认执行器的自动接入只在以下条件全部满足时生效：未声明任何 `Executor` Bean，未自定义 `ThreadPoolTaskExecutorBuilder`/`TaskExecutorBuilder`，平台线程模式，且显式配置 `mimir.boot.log.mdc.enabled=true`。默认 `false`（不配置时完全沿用 Boot 默认执行器，避免升级后静默改变 `@Async` 任务的 MDC 行为）。
+- `mimir.boot.log.mdc.enabled` 统一按 Spring Boot Binder 的布尔规则解析：`true`、`on`、`yes`、`1` 开启，`false`、`off`、`no`、`0` 关闭；非法值在 Log Starter 生效时启动失败，与是否启用 Tracing 无关。升级注意：过去仅使用 Log 时被忽略的 `on`、`yes`、`1` 现在会开启完整 MDC 传播；需要保持关闭的应用请改为 `false` 或删除配置。
 - 业务装饰器的选择与 Boot 一致：唯一 `TaskDecorator` 或唯一 `@Primary` 会与 MDC 组合执行一次；存在多个且没有唯一候选时，与 Boot 一样不执行任何业务装饰器，只传播 MDC。不会按顺序自动组合全部装饰器。
 - 存在其他执行器定制器（新式 `ThreadPoolTaskExecutorCustomizer` 或旧式 `TaskExecutorCustomizer`，包括只调整线程池参数的）时，自动接入保守退让，不改变业务定制，并在启动日志输出一条 INFO。需要传播时在你的定制器里调用 `MdcTasks.compose(existing)`：
 
@@ -709,6 +710,7 @@ ThreadPoolTaskExecutorCustomizer mdcAwareCustomizer(ObjectProvider<TaskDecorator
 - 自动接入只作用于 `applicationTaskExecutor` 这一个 Bean；注入 Boot 的 Builder 自建线程池（包括显式设置 `taskDecorator`）不受影响，需要传播时请自行 `MdcTasks.compose`。选定一种接入方式后不要再对同一任务重复 `wrap`；同一包装任务重复执行会重用最初捕获的快照。
 - 只传播 MDC，不创建或恢复 tracing Span；MDC 的实际行为取决于所用日志后端的实现。
 - 同时引入 [Tracing Starter](../mimir-boot-starter-tracing/README.md) 并设置 `mimir.boot.tracing.enabled=true` 时，Boot 默认平台执行器由 `TracingTasks` 统一接管并组合追踪身份（同时开启 `mimir.boot.log.mdc.enabled=true` 时自动保留全 MDC 外层），原 `MdcTaskExecutionAutoConfiguration` 自动退让；自建线程池或定制器请使用注入的 `TracingTasks.wrap` / `TracingTasks.compose`。
+- 新版 Tracing 与旧版 Log 混用时保留原有 MDC 开关读取行为；需要上述统一语义时请同步升级 Log。Tracing 未引入 Log 时忽略该 MDC 配置。
 
 **扩展方向**：
 

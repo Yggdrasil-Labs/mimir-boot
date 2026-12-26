@@ -12,12 +12,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.task.ThreadPoolTaskExecutorBuilder;
 import org.springframework.boot.task.ThreadPoolTaskExecutorCustomizer;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -47,19 +49,22 @@ class TracingTaskExecutionAutoConfigurationTest {
                     TraceState.getDefault());
     private static final List<Seen> EVENTS = new CopyOnWriteArrayList<>();
 
-    private final ApplicationContextRunner runner =
+    private final ApplicationContextRunner tracingRunner =
             new ApplicationContextRunner()
                     .withConfiguration(
                             AutoConfigurations.of(
                                     com.yggdrasil.labs.tracing.config
                                             .TracingTaskBeansAutoConfiguration.class,
                                     TracingTaskExecutionAutoConfiguration.class,
-                                    MdcTaskExecutionAutoConfiguration.class,
                                     TaskExecutionAutoConfiguration.class))
                     .withUserConfiguration(TaskBeans.class)
                     .withPropertyValues(
                             "mimir.boot.tracing.enabled=true",
                             "spring.task.execution.pool.core-size=1");
+
+    private final ApplicationContextRunner runner =
+            tracingRunner.withConfiguration(
+                    AutoConfigurations.of(MdcTaskExecutionAutoConfiguration.class));
 
     @AfterEach
     void reset() {
@@ -101,6 +106,106 @@ class TracingTaskExecutionAutoConfigurationTest {
                             } finally {
                                 custom.shutdown();
                             }
+                        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "MISSING,false",
+        "true,true",
+        "on,true",
+        "yes,true",
+        "1,true",
+        "false,false",
+        "off,false",
+        "no,false",
+        "0,false"
+    })
+    void mdc_boolean_aliases_control_business_context_with_tracing(
+            String rawValue, boolean enabled) {
+        var switchRunner = runner;
+        if (!"MISSING".equals(rawValue)) {
+            switchRunner =
+                    switchRunner.withPropertyValues("mimir.boot.log.mdc.enabled=" + rawValue);
+        }
+        switchRunner.run(
+                context -> {
+                    assertThat(context).hasNotFailed();
+                    submitAndCheck(executor(context), true, enabled ? "submitter" : null);
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void invalid_mdc_boolean_fails_with_log_regardless_of_tracing(boolean tracingEnabled) {
+        runner.withPropertyValues(
+                        "mimir.boot.log.mdc.enabled=invalid",
+                        "mimir.boot.tracing.enabled=" + tracingEnabled)
+                .run(
+                        context -> {
+                            assertThat(context).hasFailed();
+                            assertThat(context.getStartupFailure())
+                                    .hasStackTraceContaining("mimir.boot.log.mdc.enabled")
+                                    .hasRootCauseInstanceOf(IllegalArgumentException.class);
+                        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "invalid"})
+    void tracing_without_log_does_not_parse_or_propagate_its_mdc_switch(String rawValue) {
+        tracingRunner
+                .withClassLoader(new FilteredClassLoader("com.yggdrasil.labs.log"))
+                .withPropertyValues("mimir.boot.log.mdc.enabled=" + rawValue)
+                .run(
+                        context -> {
+                            assertThat(context).hasNotFailed();
+                            assertThat(context).doesNotHaveBean("mimirTaskContextPropagation");
+                            submitAndCheck(executor(context), true, null);
+                        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "MISSING,false",
+        "true,true",
+        "on,true",
+        "yes,true",
+        "1,true",
+        "false,false",
+        "off,false",
+        "no,false",
+        "0,false"
+    })
+    void older_log_without_shared_boolean_entry_keeps_existing_tracing_behavior(
+            String rawValue, boolean enabled) {
+        var legacyRunner =
+                tracingRunner.withClassLoader(
+                        new FilteredClassLoader(
+                                "com.yggdrasil.labs.log.config.MdcPropagationCondition"));
+        if (!"MISSING".equals(rawValue)) {
+            legacyRunner =
+                    legacyRunner.withPropertyValues("mimir.boot.log.mdc.enabled=" + rawValue);
+        }
+        legacyRunner.run(
+                context -> {
+                    assertThat(context).hasNotFailed();
+                    submitAndCheck(executor(context), true, enabled ? "submitter" : null);
+                });
+    }
+
+    @Test
+    void older_log_keeps_existing_invalid_boolean_failure() {
+        tracingRunner
+                .withClassLoader(
+                        new FilteredClassLoader(
+                                "com.yggdrasil.labs.log.config.MdcPropagationCondition"))
+                .withPropertyValues("mimir.boot.log.mdc.enabled=invalid")
+                .run(
+                        context -> {
+                            assertThat(context).hasFailed();
+                            assertThat(context.getStartupFailure())
+                                    .hasStackTraceContaining("invalid")
+                                    .hasRootCauseInstanceOf(IllegalArgumentException.class);
                         });
     }
 

@@ -12,6 +12,9 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
@@ -62,6 +65,58 @@ class MdcTaskExecutionAutoConfigurationTest {
                             assertThat(context).doesNotHaveBean(MdcPropagationProperties.class);
                             assertThat(runAndCapture(executor(context))).isNull();
                         });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "true,true",
+        "on,true",
+        "yes,true",
+        "1,true",
+        "false,false",
+        "off,false",
+        "no,false",
+        "0,false"
+    })
+    void mdc_boolean_aliases_control_actual_default_pool_propagation(
+            String rawValue, boolean enabled) {
+        runner.withPropertyValues(
+                        "mimir.boot.log.mdc.enabled=" + rawValue,
+                        "spring.task.execution.pool.core-size=1")
+                .run(
+                        context -> {
+                            assertThat(context).hasNotFailed();
+                            ThreadPoolTaskExecutor executor = executor(context);
+                            MDC.put("tenantId", "submitter");
+                            assertThat(
+                                            executor.submit(() -> MDC.get("tenantId"))
+                                                    .get(5, TimeUnit.SECONDS))
+                                    .isEqualTo(enabled ? "submitter" : null);
+                            MDC.clear();
+                            assertThat(
+                                            executor.submit(() -> MDC.get("tenantId"))
+                                                    .get(5, TimeUnit.SECONDS))
+                                    .as("工作线程不得残留业务 MDC")
+                                    .isNull();
+                        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void invalid_mdc_boolean_fails_even_when_a_context_strategy_owns_installation(
+            boolean customPropagation) {
+        var invalidRunner = runner.withPropertyValues("mimir.boot.log.mdc.enabled=invalid");
+        if (customPropagation) {
+            invalidRunner =
+                    invalidRunner.withBean(TaskContextPropagation.class, () -> MdcTasks::compose);
+        }
+        invalidRunner.run(
+                context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasStackTraceContaining("mimir.boot.log.mdc.enabled")
+                            .hasRootCauseInstanceOf(IllegalArgumentException.class);
+                });
     }
 
     @Test

@@ -69,6 +69,9 @@ public final class TracingTasks {
                         && ClassUtils.isPresent(
                                 MDC_TASK_DECORATOR_CLASS, TracingTasks.class.getClassLoader())
                         && LogMdcDecoratorBridge.isLegacyMdcDecorator(business);
+        if (legacyMdc && !ClassUtils.hasMethod(business.getClass(), "unwrapBusiness")) {
+            return composeLegacyMdc(business);
+        }
         TaskDecorator effectiveBusiness =
                 legacyMdc ? LogMdcDecoratorBridge.unwrapBusiness(business) : business;
         TaskDecorator tracing =
@@ -88,6 +91,21 @@ public final class TracingTasks {
             outer = LogMdcDecoratorBridge.ensureOuterMdc(outer);
         }
         return new TracingTaskDecorator(this, outer);
+    }
+
+    // Log 2.4.0 无法拆出内层业务装饰器。仅在复制完整 MDC 时校正提交方身份，避免重复包装。
+    TaskDecorator composeLegacyMdc(TaskDecorator decorator) {
+        return new TracingTaskDecorator(
+                this,
+                task -> {
+                    Snapshot snapshot =
+                            new Snapshot(Span.current().getSpanContext(), MDC.get(REQUEST_ID));
+                    TraceScope identity = new TraceScope(Context.current());
+                    try (identity) {
+                        Runnable inner = decorator.decorate(task);
+                        return () -> run(snapshot, inner);
+                    }
+                });
     }
 
     private static final class LogMdcDecoratorBridge {
