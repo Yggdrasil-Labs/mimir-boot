@@ -139,6 +139,85 @@ class ResponseBodyEnhancerMvcIntegrationTest {
         assertThat(countingExceptionResponseBodyAdvice.invocationCount()).isEqualTo(1);
     }
 
+    @Test
+    void reusedStaticResponseAndSubclassKeepPerRequestTraceIdSequentiallyAndConcurrently()
+            throws Exception {
+        // 串行复用普通 R
+        mockMvc.perform(
+                        get("/response-enhancer/shared")
+                                .header(HttpHeaderConstants.TRACE_ID_HEADER, "seq-trace-1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaderConstants.TRACE_ID_HEADER, "seq-trace-1"))
+                .andExpect(jsonPath("$.traceId").value("seq-trace-1"))
+                .andExpect(jsonPath("$.data").value("shared"));
+        mockMvc.perform(
+                        get("/response-enhancer/shared")
+                                .header(HttpHeaderConstants.TRACE_ID_HEADER, "seq-trace-2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaderConstants.TRACE_ID_HEADER, "seq-trace-2"))
+                .andExpect(jsonPath("$.traceId").value("seq-trace-2"));
+        assertThat(ResponseController.SHARED.getTraceId()).isNull();
+
+        // 串行复用自定义子类 R（含额外字段与嵌套同名 traceId 字段）
+        mockMvc.perform(
+                        get("/response-enhancer/shared-subclass")
+                                .header(HttpHeaderConstants.TRACE_ID_HEADER, "sub-trace-1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaderConstants.TRACE_ID_HEADER, "sub-trace-1"))
+                .andExpect(jsonPath("$.traceId").value("sub-trace-1"))
+                .andExpect(jsonPath("$.extra").value("custom-field"))
+                .andExpect(jsonPath("$.data.traceId").value("nested-keep"));
+        mockMvc.perform(
+                        get("/response-enhancer/shared-subclass")
+                                .header(HttpHeaderConstants.TRACE_ID_HEADER, "sub-trace-2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaderConstants.TRACE_ID_HEADER, "sub-trace-2"))
+                .andExpect(jsonPath("$.traceId").value("sub-trace-2"))
+                .andExpect(jsonPath("$.extra").value("custom-field"))
+                .andExpect(jsonPath("$.data.traceId").value("nested-keep"));
+        assertThat(ResponseController.SHARED_SUBCLASS.getTraceId()).isNull();
+
+        // 显式业务 traceId 不被覆盖
+        mockMvc.perform(
+                        get("/response-enhancer/explicit-trace")
+                                .header(HttpHeaderConstants.TRACE_ID_HEADER, "header-trace"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.traceId").value("business-trace"));
+
+        // 并发复用
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<Void>>();
+            for (int i = 0; i < 8; i++) {
+                String expected = "concurrent-" + i;
+                futures.add(
+                        pool.submit(
+                                () -> {
+                                    mockMvc.perform(
+                                                    get("/response-enhancer/shared")
+                                                            .header(
+                                                                    HttpHeaderConstants
+                                                                            .TRACE_ID_HEADER,
+                                                                    expected))
+                                            .andExpect(status().isOk())
+                                            .andExpect(
+                                                    header().string(
+                                                                    HttpHeaderConstants
+                                                                            .TRACE_ID_HEADER,
+                                                                    expected))
+                                            .andExpect(jsonPath("$.traceId").value(expected));
+                                    return null;
+                                }));
+            }
+            for (var future : futures) {
+                future.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(ResponseController.SHARED.getTraceId()).isNull();
+    }
+
     @SpringBootConfiguration
     @EnableAutoConfiguration
     @Import({ResponseController.class, CountingExceptionResponseBodyAdvice.class})
@@ -147,9 +226,30 @@ class ResponseBodyEnhancerMvcIntegrationTest {
     @RestController
     static class ResponseController {
 
+        static final R<String> SHARED = R.success("shared");
+        static final SharedCustomResponse SHARED_SUBCLASS =
+                new SharedCustomResponse("custom-field", new NestedPayload("nested-keep"));
+
         @GetMapping("/response-enhancer/success")
         R<String> success() {
             return R.success("payload");
+        }
+
+        @GetMapping("/response-enhancer/shared")
+        R<String> shared() {
+            return SHARED;
+        }
+
+        @GetMapping("/response-enhancer/shared-subclass")
+        SharedCustomResponse sharedSubclass() {
+            return SHARED_SUBCLASS;
+        }
+
+        @GetMapping("/response-enhancer/explicit-trace")
+        R<String> explicitTrace() {
+            R<String> result = R.success("explicit");
+            result.setTraceId("business-trace");
+            return result;
         }
 
         @GetMapping("/response-enhancer/response-entity")
@@ -165,6 +265,31 @@ class ResponseBodyEnhancerMvcIntegrationTest {
         @GetMapping("/response-enhancer/required-header")
         R<String> requiredHeader(@RequestHeader("X-Required-Value") String value) {
             return R.success(value);
+        }
+    }
+
+    static class NestedPayload implements java.io.Serializable {
+        private final String traceId;
+
+        NestedPayload(String traceId) {
+            this.traceId = traceId;
+        }
+
+        public String getTraceId() {
+            return traceId;
+        }
+    }
+
+    static class SharedCustomResponse extends R<NestedPayload> {
+        private final String extra;
+
+        SharedCustomResponse(String extra, NestedPayload data) {
+            super("0000", "ok", data);
+            this.extra = extra;
+        }
+
+        public String getExtra() {
+            return extra;
         }
     }
 
