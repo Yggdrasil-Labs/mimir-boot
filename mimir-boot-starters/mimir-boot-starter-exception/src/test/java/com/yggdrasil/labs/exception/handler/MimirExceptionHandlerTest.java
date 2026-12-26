@@ -55,8 +55,10 @@ import com.yggdrasil.labs.common.exception.*;
 import com.yggdrasil.labs.common.response.R;
 import com.yggdrasil.labs.test.base.BaseUnitTest;
 import com.yggdrasil.labs.test.util.AssertUtils;
+import com.yggdrasil.labs.test.util.LogTestUtils;
 import com.yggdrasil.labs.test.util.TestUtils;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -232,27 +234,32 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
                 .thenReturn(List.of(new FieldError("test", maliciousField, maliciousMessage)));
         MethodArgumentNotValidException exception =
                 new MethodArgumentNotValidException(mock(MethodParameter.class), bindingResult);
-        Logger logger = (Logger) LoggerFactory.getLogger(MimirExceptionHandler.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
+        String loggerName = MimirExceptionHandler.class.getName();
+        ListAppender<ILoggingEvent> appender = LogTestUtils.setupLogger(loggerName);
 
         try {
             R<?> response =
                     responseBody(handler.handleMethodArgumentNotValidException(exception, request));
 
             assertEquals(List.of(maliciousField + ": " + maliciousMessage), response.getData());
-            assertTrue(
-                    appender.list.stream()
-                            .map(ILoggingEvent::getFormattedMessage)
-                            .noneMatch(
-                                    message ->
-                                            message.contains(maliciousField)
-                                                    || message.contains(maliciousMessage)));
+            String warning = assertSingleWarning(appender, "参数校验异常");
+            assertTrue(warning.contains("username"));
+            assertFalse(warning.contains(maliciousField));
+            assertFalse(warning.contains(maliciousMessage));
         } finally {
-            logger.detachAppender(appender);
-            appender.stop();
+            LogTestUtils.cleanupLogger(loggerName, appender);
         }
+    }
+
+    private static String assertSingleWarning(
+            ListAppender<ILoggingEvent> appender, String expected) {
+        assertEquals(1, LogTestUtils.getLogSize(appender), "应记录一条" + expected + "日志");
+        LogTestUtils.assertLogLevel(appender, 0, Level.WARN);
+        LogTestUtils.assertLogContains(appender, 0, expected);
+        String message = LogTestUtils.getLogEvent(appender, 0).getFormattedMessage();
+        assertFalse(message.contains("\n"));
+        assertFalse(message.contains("\r"));
+        return message;
     }
 
     @Test
@@ -475,12 +482,15 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
     void testSanitizeForLog() {
         when(request.getRequestURI()).thenReturn("/test/api\n<script>alert('xss')</script>");
         BizException exception = new BizException("20001", "正常消息");
-
-        assertDoesNotThrow(
-                () -> {
-                    Object response = handler.handleBizException(exception, request);
-                    assertNotNull(response);
-                });
+        String loggerName = MimirExceptionHandler.class.getName();
+        ListAppender<ILoggingEvent> appender = LogTestUtils.setupLogger(loggerName);
+        try {
+            R<?> result = responseBody(handler.handleBizException(exception, request));
+            assertEquals("正常消息", result.getMessage());
+            assertTrue(assertSingleWarning(appender, "业务异常").contains("/test/api"));
+        } finally {
+            LogTestUtils.cleanupLogger(loggerName, appender);
+        }
     }
 
     @Test
