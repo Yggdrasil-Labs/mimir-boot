@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -170,6 +172,104 @@ class MimirArchRulesTest {
         assertParameter("packageNames", () -> LayerSpec.of("sample").layer("one", ""));
         assertParameter("packageNames", () -> LayerSpec.of("sample").layer("one", new String[0]));
         assertParameter("packageNames", () -> LayerSpec.of("sample").layer("one", (String[]) null));
+    }
+
+    @Test
+    void layerSpecRejectsOverlappingPackagesAcrossLayers() {
+        assertOverlappingLayer(
+                "upper",
+                "sample.common",
+                "lower",
+                "sample.common",
+                () ->
+                        LayerSpec.of("sample")
+                                .layer("upper", "sample.common")
+                                .layer("lower", "sample.common"));
+        assertOverlappingLayer(
+                "upper",
+                "sample.common",
+                "lower",
+                "sample.common.dto",
+                () ->
+                        LayerSpec.of("sample")
+                                .layer("upper", "sample.common")
+                                .layer("lower", "sample.common.dto"));
+        assertOverlappingLayer(
+                "upper",
+                "sample.common.dto",
+                "lower",
+                "sample.common",
+                () ->
+                        LayerSpec.of("sample")
+                                .layer("upper", "sample.common.dto")
+                                .layer("lower", "sample.common"));
+    }
+
+    @Test
+    void siblingPrefixPackagesAndSameLayerMultiPackagesRemainAllowed() throws Exception {
+        JavaClasses classes =
+                classes(
+                        Map.of(
+                                "sample.app.Service",
+                                        FixtureCompiler.type("sample.app.Service", ""),
+                                "sample.application.Facade",
+                                        FixtureCompiler.type(
+                                                "sample.application.Facade",
+                                                "sample.app.Service service;")));
+        assertDependency(
+                MimirArchRules.layered(
+                        LayerSpec.of("sample")
+                                .layer("app", "sample.app", "sample.api")
+                                .layer("application", "sample.application")),
+                classes,
+                "sample.application.Facade",
+                "sample.app.Service");
+    }
+
+    @Test
+    void populatedLayersRejectOverlappingSingleClass() throws Exception {
+        JavaClasses classes =
+                classes(
+                        Map.of(
+                                "sample.common.dto.Dto",
+                                FixtureCompiler.type("sample.common.dto.Dto", "")));
+
+        assertAmbiguousSingleClass(
+                classes,
+                Map.of(
+                        "first", List.of("sample.common.dto"),
+                        "second", List.of("sample.common.dto")));
+        assertAmbiguousSingleClass(
+                classes,
+                Map.of(
+                        "parent", List.of("sample.common"),
+                        "child", List.of("sample.common.dto")));
+    }
+
+    private static void assertOverlappingLayer(
+            String firstLayer,
+            String firstPackage,
+            String secondLayer,
+            String secondPackage,
+            org.junit.jupiter.api.function.Executable action) {
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, action);
+        String message = failure.getMessage();
+        assertTrue(message.contains("packageNames"), message);
+        assertTrue(message.contains(firstLayer), message);
+        assertTrue(message.contains(secondLayer), message);
+        assertTrue(message.contains(firstPackage), message);
+        assertTrue(message.contains(secondPackage), message);
+    }
+
+    private static void assertAmbiguousSingleClass(
+            JavaClasses classes, Map<String, List<String>> rawLayers) {
+        Map<String, List<String>> layers = new LinkedHashMap<>(rawLayers);
+        com.tngtech.archunit.lang.ArchRule rule =
+                LayerRules.withPopulatedLayers(LayerRules.architecture(layers), layers);
+        AssertionError failure = assertThrows(AssertionError.class, () -> rule.check(classes));
+        String message = failure.getMessage();
+        assertTrue(message.contains("无法唯一归属"), message);
+        assertTrue(message.contains("少于 2"), message);
     }
 
     private static void assertParameter(
