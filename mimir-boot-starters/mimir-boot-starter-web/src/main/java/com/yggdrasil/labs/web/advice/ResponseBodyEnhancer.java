@@ -1,8 +1,5 @@
 package com.yggdrasil.labs.web.advice;
 
-import java.io.IOException;
-import java.io.Serializable;
-
 import org.springframework.core.MethodParameter;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -16,13 +13,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.SerializableString;
-import com.fasterxml.jackson.core.util.JsonGeneratorDelegate;
-import com.fasterxml.jackson.databind.JsonSerializer;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.yggdrasil.labs.common.constant.CommonConstants;
 import com.yggdrasil.labs.common.response.R;
 import com.yggdrasil.labs.web.config.WebProperties;
@@ -160,174 +150,10 @@ public class ResponseBodyEnhancer implements ResponseBodyAdvice<R<?>> {
         // 从 MDC 获取 traceId；不原地修改入参，避免共享响应体在多次请求间串用旧 ID。
         String traceId = getTraceId();
         if (traceId != null && !traceId.isEmpty()) {
-            return withTraceId(body, traceId);
+            return body.copyWithTraceId(traceId);
         }
 
         return body;
-    }
-
-    // 精确区分原生 R 与自定义子类，避免丢失子类额外字段与注解。
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    private static <T extends Serializable> R<T> withTraceId(R<T> source, String traceId) {
-        if (source.getClass() == R.class) {
-            R<T> copy = new R<>();
-            copy.setCode(source.getCode());
-            copy.setMessage(source.getMessage());
-            copy.setData(source.getData());
-            copy.setTimestamp(source.getTimestamp());
-            copy.setTraceId(traceId);
-            return copy;
-        }
-        return new TracedSubclassResponse<>(source, traceId);
-    }
-
-    /** 包装自定义 R 子类，将本次请求的 traceId 限定在当前序列化输出中而不污染原实例。 */
-    @JsonSerialize(using = TracedSubclassSerializer.class)
-    private static final class TracedSubclassResponse<T extends Serializable> extends R<T> {
-        private final R<T> delegate;
-        private final String injectedTraceId;
-
-        private TracedSubclassResponse(R<T> delegate, String injectedTraceId) {
-            super();
-            this.delegate = delegate;
-            this.injectedTraceId = injectedTraceId;
-            setCode(delegate.getCode());
-            setMessage(delegate.getMessage());
-            setData(delegate.getData());
-            setTimestamp(delegate.getTimestamp());
-            setTraceId(injectedTraceId);
-        }
-    }
-
-    private static final class TracedSubclassSerializer
-            extends JsonSerializer<TracedSubclassResponse<?>> {
-        @Override
-        // 仅包装 Jackson 托管的 JsonGenerator，关闭权仍归 Jackson。
-        @SuppressWarnings("PMD.CloseResource")
-        public void serialize(
-                TracedSubclassResponse<?> value, JsonGenerator gen, SerializerProvider serializers)
-                throws IOException {
-            R<?> delegate = value.delegate;
-            String propertyName = resolveTraceIdPropertyName(delegate.getClass(), serializers);
-            JsonGenerator wrapped =
-                    new TraceIdInjectingGenerator(gen, propertyName, value.injectedTraceId);
-            serializers
-                    .findValueSerializer(delegate.getClass())
-                    .serialize(delegate, wrapped, serializers);
-        }
-
-        private static String resolveTraceIdPropertyName(
-                Class<?> beanClass, SerializerProvider serializers) {
-            for (BeanPropertyDefinition property :
-                    serializers
-                            .getConfig()
-                            .introspect(serializers.constructType(beanClass))
-                            .findProperties()) {
-                if ("traceId".equals(property.getInternalName())) {
-                    return property.getName();
-                }
-            }
-            return "traceId";
-        }
-    }
-
-    /** 仅在根对象层级注入当前请求的 traceId，避免覆盖嵌套对象中的同名字段。 */
-    private static final class TraceIdInjectingGenerator extends JsonGeneratorDelegate {
-        private final String propertyName;
-        private final String traceId;
-        private int objectDepth;
-        private boolean traceFieldMatched;
-        private boolean traceWritten;
-
-        private TraceIdInjectingGenerator(
-                JsonGenerator delegate, String propertyName, String traceId) {
-            super(delegate, false);
-            this.propertyName = propertyName;
-            this.traceId = traceId;
-        }
-
-        @Override
-        public void writeStartObject() throws IOException {
-            traceFieldMatched = false;
-            objectDepth++;
-            super.writeStartObject();
-        }
-
-        @Override
-        public void writeStartObject(Object forValue) throws IOException {
-            traceFieldMatched = false;
-            objectDepth++;
-            super.writeStartObject(forValue);
-        }
-
-        @Override
-        public void writeStartObject(Object forValue, int size) throws IOException {
-            traceFieldMatched = false;
-            objectDepth++;
-            super.writeStartObject(forValue, size);
-        }
-
-        @Override
-        public void writeEndObject() throws IOException {
-            traceFieldMatched = false;
-            if (objectDepth == 1 && !traceWritten) {
-                super.writeFieldName(propertyName);
-                super.writeString(traceId);
-                traceWritten = true;
-            }
-            objectDepth--;
-            super.writeEndObject();
-        }
-
-        @Override
-        public void writeFieldName(String name) throws IOException {
-            traceFieldMatched = objectDepth == 1 && propertyName.equals(name);
-            super.writeFieldName(name);
-        }
-
-        @Override
-        public void writeFieldName(SerializableString name) throws IOException {
-            traceFieldMatched =
-                    objectDepth == 1 && name != null && propertyName.equals(name.getValue());
-            super.writeFieldName(name);
-        }
-
-        @Override
-        public void writeNull() throws IOException {
-            if (traceFieldMatched) {
-                traceFieldMatched = false;
-                traceWritten = true;
-                super.writeString(traceId);
-                return;
-            }
-            super.writeNull();
-        }
-
-        @Override
-        public void writeString(String text) throws IOException {
-            if (traceFieldMatched) {
-                traceFieldMatched = false;
-                traceWritten = true;
-                super.writeString(text == null || text.isEmpty() ? traceId : text);
-                return;
-            }
-            super.writeString(text);
-        }
-
-        @Override
-        public void writeString(SerializableString text) throws IOException {
-            if (traceFieldMatched) {
-                traceFieldMatched = false;
-                traceWritten = true;
-                if (text == null || text.getValue().isEmpty()) {
-                    super.writeString(traceId);
-                } else {
-                    super.writeString(text);
-                }
-                return;
-            }
-            super.writeString(text);
-        }
     }
 
     /**

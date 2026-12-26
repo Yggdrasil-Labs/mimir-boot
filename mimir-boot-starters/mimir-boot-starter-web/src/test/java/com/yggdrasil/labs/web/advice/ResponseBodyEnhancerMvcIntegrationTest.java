@@ -32,6 +32,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import com.yggdrasil.labs.common.constant.HttpHeaderConstants;
 import com.yggdrasil.labs.common.response.R;
 import com.yggdrasil.labs.exception.handler.MimirExceptionHandler;
@@ -140,6 +144,30 @@ class ResponseBodyEnhancerMvcIntegrationTest {
     }
 
     @Test
+    void respectsIgnoredTraceIdOnResponseSubclasses() throws Exception {
+        for (String path : new String[] {"ignored-getter", "ignored-property"}) {
+            mockMvc.perform(
+                            get("/response-enhancer/" + path)
+                                    .header(HttpHeaderConstants.TRACE_ID_HEADER, TRACE_ID))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaderConstants.TRACE_ID_HEADER, TRACE_ID))
+                    .andExpect(jsonPath("$.data").value("visible"))
+                    .andExpect(jsonPath("$.traceId").doesNotHaveJsonPath());
+        }
+    }
+
+    @Test
+    void preservesPolymorphicTypeWhenAddingTraceId() throws Exception {
+        mockMvc.perform(
+                        get("/response-enhancer/shared-subclass")
+                                .header(HttpHeaderConstants.TRACE_ID_HEADER, TRACE_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("app"))
+                .andExpect(jsonPath("$.traceId").value(TRACE_ID));
+        assertThat(ResponseController.SHARED_SUBCLASS.getTraceId()).isNull();
+    }
+
+    @Test
     void reusedStaticResponseAndSubclassKeepPerRequestTraceIdSequentiallyAndConcurrently()
             throws Exception {
         // 串行复用普通 R
@@ -245,6 +273,16 @@ class ResponseBodyEnhancerMvcIntegrationTest {
             return SHARED_SUBCLASS;
         }
 
+        @GetMapping("/response-enhancer/ignored-getter")
+        R<String> ignoredGetter() {
+            return new IgnoredGetterResponse();
+        }
+
+        @GetMapping("/response-enhancer/ignored-property")
+        R<String> ignoredProperty() {
+            return new IgnoredPropertyResponse();
+        }
+
         @GetMapping("/response-enhancer/explicit-trace")
         R<String> explicitTrace() {
             R<String> result = R.success("explicit");
@@ -280,6 +318,27 @@ class ResponseBodyEnhancerMvcIntegrationTest {
         }
     }
 
+    static class IgnoredGetterResponse extends R<String> {
+        IgnoredGetterResponse() {
+            setData("visible");
+        }
+
+        @JsonIgnore
+        @Override
+        public String getTraceId() {
+            return super.getTraceId();
+        }
+    }
+
+    @JsonIgnoreProperties("traceId")
+    static class IgnoredPropertyResponse extends R<String> {
+        IgnoredPropertyResponse() {
+            setData("visible");
+        }
+    }
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonTypeName("app")
     static class SharedCustomResponse extends R<NestedPayload> {
         private final String extra;
 

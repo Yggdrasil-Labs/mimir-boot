@@ -361,6 +361,7 @@ log.info("用户登录：IP={}", org.slf4j.MDC.get("ip"));
 - 自动为实际的 `R` 响应对象填充 traceId；支持直接返回 `R`，以及声明为 `HttpEntity<R>`/`ResponseEntity<R>` 的接口
 - `@RestControllerAdvice` 方法即使声明返回 `Object` 也可处理，但实际响应体必须是 `R`
 - 仅处理 `@RestController` 或 `@RestControllerAdvice` 注解的类
+- 需要补填时通过 `R.copyWithTraceId` 创建浅拷贝，保留原响应的运行时类型、时间戳和业务数据引用。原实例可跨请求复用，子类的 Jackson 字段忽略和多态注解继续生效。
 
 当 Exception 处理器以 `Object` 声明返回 `ResponseEntity` 时，Web 和 Exception 需要配合交付：默认增强器对符合条件的异常响应检查解包后的实际 body，仅对 `R` 委托增强。字符串、其他对象和 null 不会被构造或转换为 `R`；已有 traceId 不覆盖，关闭响应增强或由业务增强器拒绝时不额外补填。
 

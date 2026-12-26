@@ -71,6 +71,23 @@ class RTest {
     }
 
     @Test
+    void copy_with_trace_id_preserves_payload_and_original_response() {
+        R<int[]> original = new R<>("C", "M", new int[] {1});
+        original.setTimestamp(1700000000000L);
+        original.setTraceId("original");
+
+        R<int[]> copy = original.copyWithTraceId("current");
+
+        assertNotSame(original, copy);
+        assertEquals("original", original.getTraceId());
+        assertEquals("current", copy.getTraceId());
+        assertEquals(original.getCode(), copy.getCode());
+        assertEquals(original.getMessage(), copy.getMessage());
+        assertEquals(original.getTimestamp(), copy.getTimestamp());
+        assertSame(original.getData(), copy.getData());
+    }
+
+    @Test
     void json_serialization_preserves_response_fields() throws Exception {
         R<String> r = R.success("payload");
 
