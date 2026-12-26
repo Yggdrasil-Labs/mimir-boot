@@ -52,7 +52,6 @@ public class AutoMybatisProcessor extends AbstractProcessor {
     }
 
     private void generateForEntity(TypeElement entityElement, AutoMybatis config) {
-        String entityQualifiedName = entityElement.getQualifiedName().toString();
         String entitySimpleName = entityElement.getSimpleName().toString();
         String basePackage = getPackageName(entityElement);
 
@@ -66,7 +65,7 @@ public class AutoMybatisProcessor extends AbstractProcessor {
         String serviceName = baseName + config.serviceSuffix();
         String serviceImplName = baseName + config.serviceImplSuffix();
 
-        ClassName entityClass = ClassName.bestGuess(entityQualifiedName);
+        ClassName entityClass = ClassName.get(entityElement);
 
         // Mapper: interface XxxMapper extends BaseMapper<Xxx>
         ClassName baseMapper = ClassName.get("com.baomidou.mybatisplus.core.mapper", "BaseMapper");
