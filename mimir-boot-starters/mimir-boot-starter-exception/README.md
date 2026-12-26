@@ -422,7 +422,8 @@ spring:
 | `ConstraintViolationException`（确认是输入） | 400 | `PARAM_INVALID` |
 | `ConstraintViolationException`（返回值、混合或无法确认来源） | 500 | `SYSTEM_ERROR` |
 | `MissingRequestHeaderException` | 400 | `PARAM_MISSING` |
-| `MissingPathVariableException` | 500 | `SYSTEM_ERROR` |
+| `MissingPathVariableException`（转换后为空，`missingAfterConversion=true`） | 400 | `PARAM_INVALID` |
+| `MissingPathVariableException`（模板未声明，`missingAfterConversion=false`） | 500 | `SYSTEM_ERROR` |
 | 其余 `ServletRequestBindingException`（参数条件不匹配、缺少 Cookie、缺少矩阵变量等） | 400 | `PARAM_INVALID` |
 | `HttpMediaTypeNotAcceptableException` | 406 | `OPERATION_NOT_ALLOWED` |
 | `HttpMediaTypeNotSupportedException` | 415 | `OPERATION_NOT_ALLOWED` |

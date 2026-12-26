@@ -26,11 +26,13 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -48,6 +50,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -393,6 +397,19 @@ class WebExceptionJointMvcIntegrationTest {
                         });
     }
 
+    @Test
+    void convertedNullPathVariableReturnsBadRequestWithTraceId() throws Exception {
+        mockMvc.perform(tracedRequest("/joint-path/secret-null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.traceId").value(TRACE_ID))
+                .andExpect(
+                        header().string(HttpHeaderConstants.TRACE_ID_HEADER, TRANSPORT_TRACE_ID));
+
+        assertUnifiedResponseMetadata();
+    }
+
     private ResultActions performFailure(String kind, int expectedStatus, String code)
             throws Exception {
         return mockMvc.perform(tracedRequest("/joint-exception/" + kind))
@@ -434,7 +451,27 @@ class WebExceptionJointMvcIntegrationTest {
         RuntimeBodyAdvice.class,
         DeclaredRBodyAdvice.class
     })
-    static class TestApplication {}
+    static class TestApplication {
+        @Bean
+        Converter<String, JointPathToken> jointPathTokenConverter() {
+            return new JointPathTokenConverter();
+        }
+    }
+
+    static final class JointPathTokenConverter implements Converter<String, JointPathToken> {
+        @Override
+        public JointPathToken convert(String source) {
+            if (RequestContextHolder.getRequestAttributes()
+                    instanceof ServletRequestAttributes attrs) {
+                applyMdc(
+                        attrs.getRequest().getHeader(TRACE_HEADER),
+                        attrs.getRequest().getHeader(REQUEST_HEADER));
+            }
+            return "secret-null".equals(source) ? null : new JointPathToken(source);
+        }
+    }
+
+    record JointPathToken(String value) {}
 
     @RestController
     static class JointController {
@@ -483,16 +520,29 @@ class WebExceptionJointMvcIntegrationTest {
             return Map.of("payload", "normal-object");
         }
 
+        @GetMapping("/joint-path/{token}")
+        String pathToken(
+                @PathVariable("token") JointPathToken token,
+                @RequestHeader(value = TRACE_HEADER, required = false) String traceId,
+                @RequestHeader(value = REQUEST_HEADER, required = false) String requestId) {
+            setMdc(traceId, requestId);
+            return token.value();
+        }
+
         private void setMdc(String traceId, String requestId) {
-            // 在真实请求内控制上下文，避免 TraceInterceptor 生成的值掩盖增强器的回退规则。
-            MDC.remove(CommonConstants.TRACE_ID);
-            MDC.remove(CommonConstants.REQUEST_ID);
-            if (traceId != null && !traceId.isEmpty()) {
-                MDC.put(CommonConstants.TRACE_ID, traceId);
-            }
-            if (requestId != null && !requestId.isEmpty()) {
-                MDC.put(CommonConstants.REQUEST_ID, requestId);
-            }
+            applyMdc(traceId, requestId);
+        }
+    }
+
+    private static void applyMdc(String traceId, String requestId) {
+        // 在真实请求内控制上下文，避免 TraceInterceptor 生成的值掩盖增强器的回退规则。
+        MDC.remove(CommonConstants.TRACE_ID);
+        MDC.remove(CommonConstants.REQUEST_ID);
+        if (traceId != null && !traceId.isEmpty()) {
+            MDC.put(CommonConstants.TRACE_ID, traceId);
+        }
+        if (requestId != null && !requestId.isEmpty()) {
+            MDC.put(CommonConstants.REQUEST_ID, requestId);
         }
     }
 

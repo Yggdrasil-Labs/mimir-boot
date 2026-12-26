@@ -352,7 +352,7 @@ public class MimirExceptionHandler {
     }
 
     /**
-     * 处理服务端声明的路径变量缺失，返回通用系统错误响应。
+     * 处理路径变量缺失：转换后为空按客户端参数无效返回 HTTP 400，模板未声明返回 HTTP 500。
      *
      * @param e 触发处理的异常
      * @param request 当前 HTTP 请求，用于记录请求路径
@@ -361,12 +361,17 @@ public class MimirExceptionHandler {
     @ExceptionHandler(MissingPathVariableException.class)
     public Object handleMissingPathVariableException(
             MissingPathVariableException e, HttpServletRequest request) {
+        String variableName = sanitizeForLog(e.getVariableName());
+        String uri = sanitizeForLog(request.getRequestURI());
+        if (e.isMissingAfterConversion()) {
+            String code = ErrorCode.PARAM_INVALID.getCode();
+            String message = String.format("路径变量无效: %s", variableName);
+            log.warn("路径变量转换后为空: variable={}, uri={}", variableName, uri);
+            return createResponse(HttpStatus.BAD_REQUEST, e, code, message, null);
+        }
         String code = ErrorCode.SYSTEM_ERROR.getCode();
         String message = ErrorCode.SYSTEM_ERROR.getMessage();
-        log.error(
-                "缺少路径变量异常: variable={}, uri={}",
-                sanitizeForLog(e.getVariableName()),
-                sanitizeForLog(request.getRequestURI()));
+        log.error("缺少路径变量异常: variable={}, uri={}", variableName, uri);
         return createResponse(HttpStatus.INTERNAL_SERVER_ERROR, e, code, message, null);
     }
 

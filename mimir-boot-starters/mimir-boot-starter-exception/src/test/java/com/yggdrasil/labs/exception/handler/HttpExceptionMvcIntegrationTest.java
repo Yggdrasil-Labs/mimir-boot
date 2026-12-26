@@ -29,7 +29,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.convert.converter.Converter;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.format.support.DefaultFormattingConversionService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpOutputMessage;
@@ -48,6 +50,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -177,6 +180,46 @@ class HttpExceptionMvcIntegrationTest {
         mvc.perform(get("/required"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_MISSING.getCode()));
+    }
+
+    @Test
+    void distinguishesConvertedNullPathVariableFromMissingTemplateVariable() throws Exception {
+        DefaultFormattingConversionService conversionService =
+                new DefaultFormattingConversionService();
+        conversionService.addConverter(new NullablePathTokenConverter());
+
+        MockMvc defaultMvc =
+                MockMvcBuilders.standaloneSetup(new PathVariableController())
+                        .setConversionService(conversionService)
+                        .setControllerAdvice(
+                                new MimirExceptionHandler(new DefaultExceptionResponseFactory()))
+                        .build();
+        defaultMvc
+                .perform(get("/converted/secret-null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value(not(containsString("secret-null"))));
+        defaultMvc
+                .perform(get("/missing-template"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value(ErrorCode.SYSTEM_ERROR.getCode()));
+
+        MockMvc customMvc =
+                MockMvcBuilders.standaloneSetup(new PathVariableController())
+                        .setConversionService(conversionService)
+                        .setControllerAdvice(
+                                new MimirExceptionHandler(
+                                        (code, message, data) ->
+                                                ResponseEntity.accepted().body(code)))
+                        .build();
+        customMvc
+                .perform(get("/converted/secret-null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(ErrorCode.PARAM_INVALID.getCode()));
+        customMvc
+                .perform(get("/missing-template"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().string(ErrorCode.SYSTEM_ERROR.getCode()));
     }
 
     @Test
@@ -672,6 +715,28 @@ class HttpExceptionMvcIntegrationTest {
             calls++;
             body = value;
             return value;
+        }
+    }
+
+    private record PathToken(String value) {}
+
+    private static class NullablePathTokenConverter implements Converter<String, PathToken> {
+        @Override
+        public PathToken convert(String source) {
+            return "secret-null".equals(source) ? null : new PathToken(source);
+        }
+    }
+
+    @RestController
+    private static class PathVariableController {
+        @GetMapping("/converted/{id}")
+        String converted(@PathVariable("id") PathToken id) {
+            return id.value();
+        }
+
+        @GetMapping("/missing-template")
+        String missingTemplate(@PathVariable("id") String id) {
+            return id;
         }
     }
 

@@ -612,6 +612,28 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
     }
 
     @Test
+    void shouldMapMissingPathVariableAfterConversionToBadRequest() {
+        assertResponseEntity(
+                handler.handleMissingPathVariableException(
+                        new MissingPathVariableException("id", mock(MethodParameter.class), true),
+                        request),
+                HttpStatus.BAD_REQUEST,
+                ErrorCode.PARAM_INVALID.getCode());
+
+        ExceptionResponseFactory customFactory = mock(ExceptionResponseFactory.class);
+        when(customFactory.createResponse(anyString(), anyString(), any()))
+                .thenReturn("custom-response");
+        MimirExceptionHandler customHandler = new MimirExceptionHandler(customFactory);
+        assertResponseEntityBody(
+                customHandler.handleMissingPathVariableException(
+                        new MissingPathVariableException("id", mock(MethodParameter.class), true),
+                        request),
+                HttpStatus.BAD_REQUEST);
+        verify(customFactory)
+                .createResponse(eq(ErrorCode.PARAM_INVALID.getCode()), anyString(), isNull());
+    }
+
+    @Test
     void shouldMapNotAcceptableMediaType() throws Exception {
         assertResponseCode(
                 handler.handleHttpMediaTypeNotAcceptableException(
