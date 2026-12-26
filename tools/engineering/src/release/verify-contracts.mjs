@@ -343,7 +343,10 @@ async function verifyToolsRetentionScope() {
 async function verifyMonotonicClockUsage() {
     const srcDir = path.join(root, 'tools', 'engineering', 'src');
     const files = (await walkFiles(srcDir)).filter((file) => file.endsWith('.mjs'));
-    const wallClockArithmetic = new RegExp('Date\\.now\\(' + '\\)\\s*[+-]|[+-]\\s*Date\\.now\\(' + '\\)', 'u');
+    const wallClock = 'Date\\.now\\(\\)';
+    const wallClockArithmetic = new RegExp(`${wallClock}\\s*[+-]|[+-]\\s*${wallClock}`, 'u');
+    const literalOrComment = /\/\/.*|\/\*.*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu;
+    const simpleAddition = new RegExp(`(?:${wallClock}|[\\w$.]+|"")(?:\\s*\\+\\s*(?:${wallClock}|[\\w$.]+|""))+`, 'gu');
     const violations = [];
     for (const file of files) {
         const relative = path.relative(root, file).replaceAll('\\', '/');
@@ -351,7 +354,25 @@ async function verifyMonotonicClockUsage() {
         for (let index = 0; index < lines.length; index += 1) {
             const trimmed = lines[index].trim();
             if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
-            if (wallClockArithmetic.test(trimmed)) {
+            if (!wallClockArithmetic.test(trimmed)) continue;
+            // 仅反引号模板中未转义的插值是代码，单独检查，避免被模板内的引号吞掉。
+            const interpolations = [];
+            const code = trimmed.replace(literalOrComment, (token) => {
+                if (token.startsWith('/')) return ' ';
+                if (token.startsWith('`')) {
+                    for (const [, expression] of token.matchAll(/\\.|\$\{([^{}]*)\}/gu)) {
+                        if (expression) interpolations.push(expression.replace(literalOrComment, '""'));
+                    }
+                }
+                return '""';
+            });
+            // 字符串拼接前的数值加法及括号中的数值运算仍须检查。
+            const arithmetic = [code, ...interpolations].join(';').replace(simpleAddition, (expression, offset, line) => {
+                if (/^\s*\)*\s*[-*/%]/u.test(line.slice(offset + expression.length))) return expression;
+                const stringStart = expression.indexOf('""');
+                return stringStart < 0 ? expression : expression.slice(0, stringStart).replace(/\s*\+\s*$/u, '') || '""';
+            });
+            if (wallClockArithmetic.test(arithmetic)) {
                 violations.push(`${relative}:${index + 1}: ${trimmed}`);
             }
         }

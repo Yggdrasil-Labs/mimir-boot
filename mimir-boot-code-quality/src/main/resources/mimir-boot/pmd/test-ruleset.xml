@@ -57,12 +57,12 @@
   <rule name="AvoidWallClockElapsedTime" language="java"
         class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
         message="请勿在测试中使用 System.currentTimeMillis() 计算耗时或超时截止时间，系统校时会引发偶发失败；请改用 System.nanoTime() 或固定 Clock。">
-    <description>检查测试源码中 System.currentTimeMillis() 参与加减运算的表达式，避免误用墙钟计算耗时或超时。</description>
+    <description>检查测试源码中 System.currentTimeMillis() 参与数值加减运算的表达式，排除字符串拼接，避免误用墙钟计算耗时或超时。</description>
     <priority>3</priority>
     <properties>
       <property name="xpath">
         <value><![CDATA[
-          //InfixExpression[@Operator = ('-', '+')][
+          //InfixExpression[@Operator = ('-', '+')][not(pmd-java:typeIsExactly('java.lang.String'))][
             .//MethodCall[pmd-java:matchesSig('java.lang.System#currentTimeMillis()')]
           ]
         ]]></value>
