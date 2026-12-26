@@ -55,7 +55,7 @@
 
         <!-- 文档相关 -->
         <springdoc.version>2.6.0</springdoc.version>
-        <knife4j.version>4.5.0</knife4j.version>
+        <knife4j.version>5.0.0</knife4j.version>
 
         <!-- 缓存相关 -->
         <redisson.version>3.52.0</redisson.version>
