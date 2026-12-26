@@ -164,7 +164,7 @@ mimir:
 
 - **严格日期解析**：默认 `LocalDate`、`LocalDateTime`、`LocalTime` 的 JSON 反序列化复用与 MVC 参数同源的严格格式器（`DateTimeFormatterFactory`），拒绝不存在的日期（如 `2025-02-29`、`2026-04-31`）；字段 `@JsonFormat` 与业务自定义器优先。
 - **未知属性策略与优先级**：`ignoreUnknownProperties` 默认值为 `true`；未显式配置时不覆盖 `spring.jackson.deserialization.fail-on-unknown-properties`，显式设为 `false` 时开启 `FAIL_ON_UNKNOWN_PROPERTIES` 拒绝未知属性，类级 `@JsonIgnoreProperties(ignoreUnknown = true)` 及无序业务 `Jackson2ObjectMapperBuilderCustomizer` 仍优先。
-- **时区校验**：`timeZone` 在启动期校验时区标识，接受标准 IANA、`GMT`、偏移量及 JDK 既有受支持别名；空值或非法拼写会在启动期失败并提示 `mimir.boot.web.serialization.time-zone`。
+- **时区校验**：`timeZone` 接受 IANA 时区、JDK 别名、`GMT+8:30` 等旧格式和精确到分钟的固定偏移（如 `+08:00`、`UTC+08:00`、`UT-04:00`）。空值、非法拼写或含非零秒数的偏移会在启动期失败并提示 `mimir.boot.web.serialization.time-zone`。
 
 **日期时间序列化示例**：
 

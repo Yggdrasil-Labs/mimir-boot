@@ -229,6 +229,10 @@ class JacksonConfigTest {
         "GMT,2026-01-01 00:00:00",
         "UTC,2026-01-01 00:00:00",
         "GMT+8,2026-01-01 08:00:00",
+        "GMT+8:00,2026-01-01 08:00:00",
+        "GMT+8:30,2026-01-01 08:30:00",
+        "UTC+08:00,2026-01-01 08:00:00",
+        "UT-04:00,2025-12-31 20:00:00",
         "+08:00,2026-01-01 08:00:00",
         "CTT,2026-01-01 08:00:00"
     })
@@ -248,7 +252,7 @@ class JacksonConfigTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Asia/Shangahi", "GMT+25:00", "   "})
+    @ValueSource(strings = {"Asia/Shangahi", "GMT+25:00", "+08:00:30", "UTC+08:00:30", "   "})
     void invalidTimeZonesFailFastAtStartup(String invalidZone) {
         runner.withPropertyValues("mimir.boot.web.serialization.time-zone=" + invalidZone)
                 .run(

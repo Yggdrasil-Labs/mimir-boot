@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Set;
@@ -61,7 +62,6 @@ import lombok.RequiredArgsConstructor;
 public class JacksonConfig {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(JacksonConfig.class);
-    private static final Set<String> AVAILABLE_TIME_ZONE_IDS = Set.of(TimeZone.getAvailableIDs());
 
     private final WebProperties webProperties;
     private final ObjectProvider<Module> modules;
@@ -188,12 +188,19 @@ public class JacksonConfig {
                     "无效的时区配置: mimir.boot.web.serialization.time-zone 不能为空");
         }
         String zoneIdText = rawTimeZone.trim();
+        // 优先保留 JDK 时区、别名和 GMT+8:30 等旧格式。未知 ID 也会返回 GMT，必须继续校验。
+        TimeZone legacy = TimeZone.getTimeZone(zoneIdText);
+        if (!"GMT".equals(legacy.getID()) || "GMT".equals(zoneIdText)) {
+            return legacy;
+        }
         try {
-            return TimeZone.getTimeZone(ZoneId.of(zoneIdText));
-        } catch (DateTimeException ex) {
-            if (AVAILABLE_TIME_ZONE_IDS.contains(zoneIdText)) {
-                return TimeZone.getTimeZone(zoneIdText);
+            // 先将 UTC/UT 前缀归一化为纯偏移，避免 TimeZone 静默回退到零时区。
+            ZoneId normalized = ZoneId.of(zoneIdText).normalized();
+            if (normalized instanceof ZoneOffset offset && offset.getTotalSeconds() % 60 == 0) {
+                return TimeZone.getTimeZone(offset);
             }
+            throw new DateTimeException("无法转换为分钟精度的固定偏移");
+        } catch (DateTimeException ex) {
             throw new IllegalArgumentException(
                     "无效的时区配置: mimir.boot.web.serialization.time-zone=" + rawTimeZone, ex);
         }
