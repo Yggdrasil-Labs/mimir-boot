@@ -2,6 +2,7 @@ package com.yggdrasil.labs.exception.handler;
 
 import java.util.ArrayList;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -59,6 +60,8 @@ import lombok.extern.slf4j.Slf4j;
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class MimirExceptionHandler {
 
+    private static final Pattern NAME_CONTROLS = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}]");
+
     private final ExceptionResponseFactory responseFactory;
     private final boolean structuredDetailsEnabled;
 
@@ -76,6 +79,11 @@ public class MimirExceptionHandler {
 
     private String sanitizeForLog(String input) {
         return LogSanitizer.sanitize(input);
+    }
+
+    // 响应只展示声明的参数名，保留中文等可见字符。日志的 ASCII 白名单仅用于日志输出。
+    private static String parameterNameForResponse(String name) {
+        return NAME_CONTROLS.matcher(String.valueOf(name)).replaceAll("");
     }
 
     /**
@@ -232,8 +240,8 @@ public class MimirExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Object handleMissingServletRequestParameterException(
             MissingServletRequestParameterException e, HttpServletRequest request) {
-        String sanitizedParamName = sanitizeForLog(e.getParameterName());
-        String message = String.format("缺少必需参数: %s", sanitizedParamName);
+        String paramName = parameterNameForResponse(e.getParameterName());
+        String message = String.format("缺少必需参数: %s", paramName);
         log.warn(
                 "缺少请求参数异常: {}, uri={}",
                 sanitizeForLog(message),
@@ -335,7 +343,7 @@ public class MimirExceptionHandler {
     }
 
     /**
-     * 处理必需请求头缺失，返回 HTTP 400 与脱敏后的头名称。
+     * 处理必需请求头缺失，返回 HTTP 400 与声明的请求头名称。
      *
      * @param e 触发处理的异常
      * @param request 当前 HTTP 请求，用于记录请求路径
@@ -344,10 +352,13 @@ public class MimirExceptionHandler {
     @ExceptionHandler(MissingRequestHeaderException.class)
     public Object handleMissingRequestHeaderException(
             MissingRequestHeaderException e, HttpServletRequest request) {
-        String headerName = sanitizeForLog(e.getHeaderName());
+        String headerName = parameterNameForResponse(e.getHeaderName());
         String code = ErrorCode.PARAM_MISSING.getCode();
         String message = String.format("缺少必需请求头: %s", headerName);
-        log.warn("缺少请求头异常: header={}, uri={}", headerName, sanitizeForLog(request.getRequestURI()));
+        log.warn(
+                "缺少请求头异常: header={}, uri={}",
+                sanitizeForLog(headerName),
+                sanitizeForLog(request.getRequestURI()));
         return createResponse(HttpStatus.BAD_REQUEST, e, code, message, null);
     }
 
@@ -366,7 +377,7 @@ public class MimirExceptionHandler {
         String uri = sanitizeForLog(request.getRequestURI());
         if (e.isMissingAfterConversion()) {
             String code = ErrorCode.PARAM_INVALID.getCode();
-            String message = String.format("路径变量无效: %s", variableName);
+            String message = String.format("路径变量无效: %s", parameterNameForResponse(variableName));
             log.warn("路径变量转换后为空: variable={}, uri={}", logVariableName, uri);
             return createResponse(HttpStatus.BAD_REQUEST, e, code, message, null);
         }
@@ -454,10 +465,10 @@ public class MimirExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Object handleMethodArgumentTypeMismatchException(
             MethodArgumentTypeMismatchException e, HttpServletRequest request) {
-        String sanitizedParamName = sanitizeForLog(e.getName());
+        String paramName = parameterNameForResponse(e.getName());
         String expectedType =
                 e.getRequiredType() != null ? e.getRequiredType().getSimpleName() : "unknown";
-        String message = String.format("参数类型不匹配: %s，期望类型: %s", sanitizedParamName, expectedType);
+        String message = String.format("参数类型不匹配: %s，期望类型: %s", paramName, expectedType);
         log.warn(
                 "参数类型不匹配异常: {}, uri={}",
                 sanitizeForLog(message),

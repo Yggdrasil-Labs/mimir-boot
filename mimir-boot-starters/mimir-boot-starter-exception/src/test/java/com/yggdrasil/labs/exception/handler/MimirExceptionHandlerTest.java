@@ -502,7 +502,26 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
 
         R<?> r = responseBody(response);
         AssertUtils.assertEquals(ErrorCode.PARAM_MISSING.getCode(), r.getCode());
-        assertNotNull(r.getMessage());
+        assertEquals("缺少必需参数: userName", r.getMessage());
+    }
+
+    @Test
+    void separatesResponseNamesFromLogSanitization() {
+        String name = "X-用户\r\n编号\u2028";
+        String loggerName = MimirExceptionHandler.class.getName();
+        ListAppender<ILoggingEvent> appender = LogTestUtils.setupLogger(loggerName);
+        try {
+            MissingRequestHeaderException missing =
+                    new MissingRequestHeaderException(name, mock(MethodParameter.class));
+            R<?> result =
+                    responseBody(handler.handleMissingRequestHeaderException(missing, request));
+            assertEquals("缺少必需请求头: X-用户编号", result.getMessage());
+            String warning = assertSingleWarning(appender, "缺少请求头异常");
+            assertTrue(warning.contains("header=X-"));
+            assertFalse(warning.contains("用户编号"));
+        } finally {
+            LogTestUtils.cleanupLogger(loggerName, appender);
+        }
     }
 
     @Test

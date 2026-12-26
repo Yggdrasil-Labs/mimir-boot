@@ -183,6 +183,28 @@ class HttpExceptionMvcIntegrationTest {
     }
 
     @Test
+    void usesDeclaredChineseParameterNamesInBindingErrorResponsesWithoutEchoingRejectedValues()
+            throws Exception {
+        MockMvc mvc = mvc(new DefaultExceptionResponseFactory());
+        String rejectedValue = "secret-invalid-value";
+
+        mvc.perform(get("/required-cn"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_MISSING.getCode()))
+                .andExpect(jsonPath("$.message").value("缺少必需参数: 用户编号"));
+        mvc.perform(get("/required-cn").param("用户编号", rejectedValue))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value("参数类型不匹配: 用户编号，期望类型: Long"))
+                .andExpect(content().string(not(containsString(rejectedValue))));
+        mvc.perform(get("/path-type-mismatch-cn/" + rejectedValue))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value("参数类型不匹配: 用户编号，期望类型: Long"))
+                .andExpect(content().string(not(containsString(rejectedValue))));
+    }
+
+    @Test
     void distinguishesConvertedNullPathVariableFromMissingTemplateVariable() throws Exception {
         DefaultFormattingConversionService conversionService =
                 new DefaultFormattingConversionService();
@@ -766,6 +788,16 @@ class HttpExceptionMvcIntegrationTest {
         @GetMapping("/required")
         String required(@RequestParam("value") String value) {
             return value;
+        }
+
+        @GetMapping("/required-cn")
+        String requiredChinese(@RequestParam("用户编号") Long userId) {
+            return userId.toString();
+        }
+
+        @GetMapping("/path-type-mismatch-cn/{用户编号}")
+        String pathTypeMismatchChinese(@PathVariable("用户编号") Long userId) {
+            return userId.toString();
         }
 
         @GetMapping("/limited")
