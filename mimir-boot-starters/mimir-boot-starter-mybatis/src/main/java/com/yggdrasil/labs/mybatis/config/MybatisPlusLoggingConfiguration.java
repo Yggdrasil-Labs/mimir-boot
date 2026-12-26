@@ -2,7 +2,6 @@ package com.yggdrasil.labs.mybatis.config;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
@@ -40,12 +39,7 @@ public class MybatisPlusLoggingConfiguration {
      * mimir.boot.mybatis.enable-json-sql-log=false 显式禁用
      */
     @Bean
-    @ConditionalOnProperty(
-            prefix = "mimir.boot.mybatis",
-            name = "enable-json-sql-log",
-            havingValue = "true",
-            matchIfMissing = true // 未配置时默认创建 Bean
-            )
+    @ConditionalOnBooleanProperty("mimir.boot.mybatis.enable-json-sql-log")
     public InnerInterceptor jsonSqlLogInnerInterceptor() {
         // 判断是否真正启用
         Boolean enableJson = properties.getEnableJsonSqlLog();

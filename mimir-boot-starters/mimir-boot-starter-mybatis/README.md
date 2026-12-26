@@ -269,7 +269,9 @@ public class CustomCryptoKeyProvider implements CryptoKeyProvider {
 
 #### 启用 JSON SQL 日志
 
-未显式配置时，`dev`、`local`、`development`、`test` profile 默认启用；其他环境需要显式配置：
+未显式配置时，`dev`、`local`、`development`、`test` profile 默认启用；其他环境需要显式配置。
+
+JSON SQL 与慢 SQL 开关均按 Spring Binder 解析。`true`、`on`、`yes`、`1` 表示启用，`false`、`off`、`no`、`0` 表示禁用。升级后，原先未触发自动装配的 `on`、`yes`、`1` 会启用对应日志。需要关闭时请明确配置 `false`。
 
 ```yaml
 mimir:
@@ -331,7 +333,7 @@ mimir:
         threshold-ms: 1000
 ```
 
-`enabled` 默认 `true`；`threshold-ms` 默认 `1000`，合法范围为 1 至 9223372036854 毫秒，关闭记录时也会校验。配置在启动时绑定，不承诺动态刷新。将 `SQL.SLOW` 的 WARN 级别关闭也会跳过计时及模板处理。可以提供自己的 `SlowSqlInterceptor` Bean 替换默认实例；若使用子类，须按 MyBatis 插件约定在子类重新声明 `@Intercepts`，覆盖 query、update 和 queryCursor 三种签名。
+`enabled` 默认 `true`，布尔别名及升级影响见[启用 JSON SQL 日志](#启用-json-sql-日志)。`threshold-ms` 默认 `1000`，合法范围为 1 至 9223372036854 毫秒，关闭记录时也会校验。配置在启动时绑定，不承诺动态刷新。将 `SQL.SLOW` 的 WARN 级别关闭也会跳过计时及模板处理。可以提供自己的 `SlowSqlInterceptor` Bean 替换默认实例；若使用子类，须按 MyBatis 插件约定在子类重新声明 `@Intercepts`，覆盖 query、update 和 queryCursor 三种签名。
 
 日志消息为单行 JSON，含 `statementId`、`operation`、`elapsedMs`、`thresholdMs`、`timingScope`、`outcome`、`errorType`、`sql` 和 `sqlStatus`。`ERROR` 是执行结果字段，日志级别仍为 WARN。失败时只记录异常类名，不记录异常消息、堆栈、参数或原始 SQL；常规日志故障不会改变 SQL 的返回值或异常。不要在动态构造的 `statementId` 中放入秘密。
 
