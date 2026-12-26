@@ -37,11 +37,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "com.baomidou:mybatis-plus-jsqlparser"
         update-types: ["version-update:semver-major"]
-      # 数据库驱动
-      - dependency-name: "com.mysql:mysql-connector-j"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "org.postgresql:postgresql"
-        update-types: ["version-update:semver-major"]
       # Redisson
       - dependency-name: "org.redisson:redisson-spring-boot-starter"
         update-types: ["version-update:semver-major"]

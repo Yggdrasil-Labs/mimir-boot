@@ -77,7 +77,7 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 | `docs --root <绝对仓库路径> --mode full --self-test` | 文档检查与工具自检 |
 | `java` | Maven 构建及测试、覆盖率报告核验 |
 | `build-model` | 所有 Reactor 模块默认场景与 `-Pmaven-central -Dgpg.skip=false` 发布场景的签名开关 |
-| `contracts` | 工程准入结构、Node 单调时钟、Starter 清单与架构测试、BOM 兼容与配对、PMD 规则文档一致性、生产抑制理由、发布工作流、制品布局和本地 HTTP 故障场景 |
+| `contracts` | 工程准入结构、Node 单调时钟、Starter 清单与架构测试、BOM 兼容与配对、Dependabot 的 Maven 忽略坐标、PMD 规则文档一致性、生产抑制理由、发布工作流、制品布局和本地 HTTP 故障场景 |
 | `consumer` | 隔离发布及下游 Parent/BOM 消费者验收 |
 | `signing --preheat` | 隔离缓存、一次性 GPG 密钥的签名验收 |
 | `public <x.y.z>` | 验证 Maven Central 根 POM、starter-web 与规则资源制品的公开 POM 坐标和 JAR |
@@ -86,6 +86,8 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 `public` 默认总时限为 1200 秒、重试间隔为 30 秒，分别通过 `MIMIR_PUBLIC_VERIFY_TIMEOUT_SECONDS` 和 `MIMIR_PUBLIC_VERIFY_INTERVAL_SECONDS` 调整。总时限包括下载、制品校验与重试等待；显式设置 `MIMIR_PUBLIC_VERIFY_ATTEMPTS` 时额外限制尝试次数。404、408、429、5xx 和临时网络故障可重试，其他 HTTP 错误、POM 解析或坐标校验失败、JAR 目录不可读均立即失败。JAR 检查使用 `jar tf`，只验证归档目录可读，不校验全部条目内容或签名。日志包含制品 URL、HTTP 状态和累计耗时。
 
 ## 实现与产物
+
+修改 Maven 依赖或插件后，用 `contracts` 核对 `.github/dependabot.yml` 中 Maven `ignore` 的精确坐标。检查读取 Reactor 源码 POM 中直接声明或管理的依赖和插件，包括 profile 中的声明，不展开上游 BOM 或解析坐标中的属性占位符。仅由上游 BOM 管理的坐标不保留精确忽略项。通配符、更新分组和其他生态的规则不参与此项校验。
 
 - `src/docs/`：文档规则；`config/policy.json` 是 quick/full 共用的文档策略。
 - `src/quality/`：统一调度、Java 有效构建模型与报告核验、结构化结果。构建清单区分成功产物与失败诊断；清理失败或构建中断不能复用旧成功记录。

@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DOMParser } from '@xmldom/xmldom';
+import { load as loadYaml } from 'js-yaml';
+import { declaredMavenCoordinates, parsePom, recursiveReactorPoms } from '../quality/verify-build-model.mjs';
 import { assertFixturePublishedArtifact } from './artifact-contract.mjs';
 import { copyThirdPartyMavenCache } from './maven-cache.mjs';
 import { readStarterArtifacts, renderConsumerPom, starterArtifacts } from './fixture-consumer.mjs';
@@ -472,11 +474,34 @@ function resolveVersionProperty(rawVersion, properties) {
     return rawVersion;
 }
 
+async function verifyDependabotMavenIgnores(rootPomPath) {
+    const config = loadYaml(await readFile(path.join(root, '.github', 'dependabot.yml'), 'utf8'));
+    const ignores = config.updates
+        .filter((update) => update['package-ecosystem'] === 'maven')
+        .flatMap((update) => update.ignore ?? []);
+    const declared = new Set();
+    for (const pom of await recursiveReactorPoms(rootPomPath)) {
+        const model = parsePom(await readFile(pom, 'utf8'));
+        for (const coordinate of declaredMavenCoordinates(model)) declared.add(coordinate);
+    }
+    for (const rule of ignores) {
+        const name = rule['dependency-name'];
+        assert.ok(typeof name === 'string' && name.trim(), '.github/dependabot.yml 的 Maven ignore 条目必须填写 dependency-name');
+    }
+    const stale = ignores.map((rule) => rule['dependency-name'])
+        .filter((name) => !name.includes('*') && !declared.has(name));
+    assert.equal(
+        stale.length,
+        0,
+        `.github/dependabot.yml 的 Maven ignore 坐标未在 Reactor POM 中声明：${stale.join(', ')}。请对照 mimir-boot-bom/pom.xml、mimir-boot-parent/pom.xml 或模块 POM 更新 dependency-name，已移除或交由上游 BOM 管理的坐标请删除对应的精确忽略项。`,
+    );
+    return ignores;
+}
+
 async function verifyBomCompatibilityContracts() {
     const mavenNs = 'http://maven.apache.org/POM/4.0.0';
     const rootPomPath = path.join(root, 'pom.xml');
     const bomPath = path.join(root, 'mimir-boot-bom', 'pom.xml');
-    const dependabotPath = path.join(root, '.github', 'dependabot.yml');
     const rootDoc = parseXmlDocument(await readFile(rootPomPath, 'utf8'), rootPomPath);
     const bomDoc = parseXmlDocument(await readFile(bomPath, 'utf8'), bomPath);
     const rootProps = new Map();
@@ -552,6 +577,7 @@ async function verifyBomCompatibilityContracts() {
         'mimir-boot-bom/pom.xml 中的 org.redisson:redisson-spring-boot-starter 必须排除 org.redisson:redisson-spring-data-35，以匹配 Boot 3.3 的 Spring Data 3.3 适配器（见 mimir-boot-bom/README.md）。',
     );
 
+    const ignores = await verifyDependabotMavenIgnores(rootPomPath);
     const bootVersion = rootProps.get('spring.boot.version') || '';
     const springdocVersion = bomProps.get('springdoc.version') || '';
     if (bootVersion.startsWith('3.3.')) {
@@ -559,10 +585,9 @@ async function verifyBomCompatibilityContracts() {
             springdocVersion.startsWith('2.6.'),
             `Spring Boot 基线为 ${bootVersion}，但 mimir-boot-bom/pom.xml 的 springdoc.version=${springdocVersion} 不是兼容的 2.6.x 系列；请恢复为 2.6.x（见 mimir-boot-bom/README.md#springdoc-与-boot-兼容边界）。`,
         );
-        const dependabot = await readFile(dependabotPath, 'utf8');
-        assert.match(
-            dependabot,
-            /dependency-name:\s*["']org\.springdoc:springdoc-openapi-starter-webmvc-ui["'][\s\S]{0,160}version-update:semver-minor/u,
+        assert.ok(
+            ignores.some((rule) => rule['dependency-name'] === 'org.springdoc:springdoc-openapi-starter-webmvc-ui'
+                && rule['update-types']?.includes('version-update:semver-minor')),
             '.github/dependabot.yml 必须保留对 org.springdoc:springdoc-openapi-starter-webmvc-ui 的 version-update:semver-minor 忽略规则（见 mimir-boot-bom/README.md#springdoc-与-boot-兼容边界）。',
         );
     }
@@ -689,7 +714,7 @@ export async function verifyContracts() {
         await verifyMavenCacheFixture(directory);
         await verifyMavenRetryFixture(directory);
         await verifyPublicFixture(directory);
-        process.stdout.write('工程准入、单调时钟、Starter 清单、BOM 兼容、PMD 文档一致性、抑制理由、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
+        process.stdout.write('工程准入、单调时钟、Starter 清单、BOM 兼容、Dependabot 坐标、PMD 文档一致性、抑制理由、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

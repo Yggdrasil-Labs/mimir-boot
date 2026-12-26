@@ -24,6 +24,25 @@ function elements(node, ...names) {
             child.nodeType === 1 && child.namespaceURI === NAMESPACE && child.localName === name)), [node]);
 }
 
+/** 只读取源码 POM 声明的依赖和插件，不展开导入的 BOM，也不把排除项或插件配置当成依赖。 */
+export function declaredMavenCoordinates(model) {
+    const coordinates = new Set();
+    for (const section of [model, ...elements(model, 'profiles', 'profile')]) {
+        const plugins = [
+            ...elements(section, 'build', 'plugins', 'plugin'),
+            ...elements(section, 'build', 'pluginManagement', 'plugins', 'plugin'),
+        ];
+        const owners = [section, ...elements(section, 'dependencyManagement'), ...plugins];
+        const dependencies = owners.flatMap((owner) => elements(owner, 'dependencies', 'dependency'));
+        for (const item of [...plugins, ...dependencies]) {
+            const group = text(elements(item, 'groupId')[0]) || (item.localName === 'plugin' ? 'org.apache.maven.plugins' : null);
+            const artifact = text(elements(item, 'artifactId')[0]);
+            if (group && artifact) coordinates.add(`${group}:${artifact}`);
+        }
+    }
+    return coordinates;
+}
+
 function text(node) {
     return node?.textContent.trim() || null;
 }
