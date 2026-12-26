@@ -72,7 +72,7 @@ public final class DubboFutureTrace implements AutoCloseable {
     public void finish(Throwable error) {
         DubboTraceCall claimed = call.get();
         if (claimed != null) {
-            try (var scope = claimed.openScope()) {
+            try (var scope = claimed.openScope(true)) {
                 claimed.finish(error);
             }
         }

@@ -111,8 +111,8 @@ public final class DubboTraceCall {
     /**
      * 打开线程追踪作用域。
      *
-     * @param manageRequestId 在提供端是否由追踪适配器安装或清理 requestId；为 false 时保留自定义 Bridge
-     *     已安装的身份。消费端仍恢复本次调用捕获的有效身份
+     * @param manageRequestId 是否由追踪适配器安装或清除 {@code requestId}；为 {@code false} 时保留提供端自定义 Bridge
+     *     已安装的身份。消费端（{@code !provider}）仍会安装本次调用捕获的有效身份，传入 {@code true} 时缺失或无效身份会清理当前线程残留值
      * @return 可关闭的作用域句柄
      */
     // scope 与 requestScope 交由返回的 RpcTraceScope 关闭，异常路径立即回滚。
@@ -175,10 +175,10 @@ public final class DubboTraceCall {
         }
     }
 
-    /** 在 Dubbo 完成线程安装作用域再记录终态。 */
+    /** 在 Dubbo 完成线程安装作用域并隔离残留请求身份后再记录终态。 */
     @SuppressWarnings("PMD.UnusedLocalVariable") // 回调线程的原作用域在退出时恢复。
     public void finishInScope(Result result, Throwable error) {
-        try (var scope = openScope(provider)) {
+        try (var scope = openScope(true)) {
             finish(result, error);
         }
     }

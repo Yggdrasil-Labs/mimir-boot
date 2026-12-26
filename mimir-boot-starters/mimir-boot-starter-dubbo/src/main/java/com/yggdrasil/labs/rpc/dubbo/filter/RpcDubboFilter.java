@@ -254,7 +254,7 @@ public class RpcDubboFilter implements Filter {
                         if (tracingCall != null) {
                             completionScope =
                                     tracingCall.openScope(
-                                            providerSide && !providerBridgePropagation);
+                                            !providerSide || !providerBridgePropagation);
                         }
                         completeCall(
                                 hookInvocation, metadata, startNanos, completedResult, throwable);

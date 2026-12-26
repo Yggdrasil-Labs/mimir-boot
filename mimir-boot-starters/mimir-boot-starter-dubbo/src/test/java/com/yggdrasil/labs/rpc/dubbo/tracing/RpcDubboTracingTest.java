@@ -668,6 +668,91 @@ class RpcDubboTracingTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "valid-req,false,valid-req",
+        "valid-req,true,valid-req",
+        "MISSING,false,NONE",
+        "MISSING,true,NONE",
+        "INVALID,false,NONE",
+        "INVALID,true,NONE"
+    })
+    void consumerAsyncCompletionIsolatesStaleCallbackThreadRequestId(
+            String capturedMode, boolean failCall, String expectedMode) throws Exception {
+        String capturedRequestId =
+                "MISSING".equals(capturedMode)
+                        ? null
+                        : "INVALID".equals(capturedMode) ? "bad\nreq" : capturedMode;
+        String expectedRequestId = "NONE".equals(expectedMode) ? null : expectedMode;
+        java.util.List<String> hookSeen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.yggdrasil.labs.rpc.core.hook.RpcHook hook =
+                new com.yggdrasil.labs.rpc.core.hook.RpcHook() {
+                    @Override
+                    public void after(
+                            com.yggdrasil.labs.rpc.core.context.RpcCallContext context,
+                            RpcCallResult result) {
+                        hookSeen.add(String.valueOf(org.slf4j.MDC.get("requestId")));
+                    }
+
+                    @Override
+                    public void onError(
+                            com.yggdrasil.labs.rpc.core.context.RpcCallContext context,
+                            RpcCallResult result) {
+                        hookSeen.add(String.valueOf(org.slf4j.MDC.get("requestId")));
+                    }
+                };
+        RecordingStrategy strategy = new RecordingStrategy();
+        RpcDubboSupportHolder.set(
+                new RpcHookChain(List.of(hook)),
+                new MdcRpcTracerBridge(),
+                new DubboProperties(),
+                strategy);
+        RpcInvocation invocation = invocation();
+        CompletableFuture<AppResponse> future = new CompletableFuture<>();
+        Invoker<?> invoker = invoker(false);
+        when(invoker.invoke(invocation))
+                .thenReturn(AsyncRpcResult.newDefaultAsyncResult(future, invocation));
+
+        org.slf4j.MDC.clear();
+        try {
+            if (capturedRequestId != null) {
+                org.slf4j.MDC.put("requestId", capturedRequestId);
+            }
+            DubboTraceCall call =
+                    DubboTraceCall.start(
+                            RpcDubboSupportHolder.current(), invoker, invocation, false);
+            invocation.put(DubboTraceCall.class, call);
+            new RpcDubboFilter().invoke(invoker, invocation);
+        } finally {
+            org.slf4j.MDC.clear();
+        }
+
+        var callbackPool = Executors.newSingleThreadExecutor();
+        try {
+            callbackPool
+                    .submit(
+                            () -> {
+                                org.slf4j.MDC.put("requestId", "other-request");
+                                try {
+                                    if (failCall) {
+                                        future.completeExceptionally(
+                                                new IllegalStateException("remote boom"));
+                                    } else {
+                                        future.complete(new AppResponse("ok"));
+                                    }
+                                    assertThat(org.slf4j.MDC.get("requestId"))
+                                            .isEqualTo("other-request");
+                                } finally {
+                                    org.slf4j.MDC.clear();
+                                }
+                            })
+                    .get(5, TimeUnit.SECONDS);
+            assertThat(hookSeen).containsExactly(String.valueOf(expectedRequestId));
+        } finally {
+            callbackPool.shutdownNow();
+        }
+    }
+
     public interface AsyncService {
         CompletableFuture<String> call();
 
