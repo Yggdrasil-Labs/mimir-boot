@@ -12,8 +12,8 @@ import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerIntercept
 /**
  * 使用当前工厂配置创建 COUNT 语句的默认分页拦截器。
  *
- * <p>MyBatis-Plus 3.5.17 按语句 ID 静态缓存 COUNT MappedStatement，会把首个工厂的 Configuration
- * 带入其他工厂。这里仅替换两处语句获取入口，保留上游分页、方言及 SQL 优化流程。自动 COUNT 逐次构建，不缓存工厂或语句，避免跨工厂引用及并发清理竞态。
+ * <p>MyBatis-Plus 3.5.19 按分页插件实例和语句 ID 缓存 COUNT MappedStatement。多个工厂共享插件时仍可能复用其他工厂的
+ * Configuration。这里仅替换两处语句获取入口，保留上游分页、方言及 SQL 优化流程。自动 COUNT 逐次构建，不缓存工厂或语句。
  */
 public class ConfigurationScopedPaginationInnerInterceptor extends PaginationInnerInterceptor {
 
@@ -37,7 +37,7 @@ public class ConfigurationScopedPaginationInnerInterceptor extends PaginationInn
     @Override
     protected MappedStatement buildAutoCountMappedStatement(MappedStatement ms) {
         Configuration configuration = ms.getConfiguration();
-        // 字段复制与 MyBatis-Plus 3.5.17 保持一致；升级上游时需复核该扩展点。
+        // 字段复制与 MyBatis-Plus 3.5.19 保持一致，升级上游时需复核该扩展点。
         return new MappedStatement.Builder(
                         configuration,
                         ms.getId() + "_mpCount",

@@ -36,7 +36,7 @@
             <artifactId>javapoet</artifactId>
         </dependency>
 
-        <!-- mybatis-plus-spring: 测试时以实际 3.5.17 类型编译生成代码 -->
+        <!-- 测试时使用 BOM 管理的 mybatis-plus-spring 类型编译生成代码 -->
         <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring</artifactId>
