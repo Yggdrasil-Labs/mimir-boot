@@ -7,8 +7,11 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
 
+import lombok.AccessLevel;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.ToString;
 
 /**
@@ -126,8 +129,11 @@ public class WebProperties {
         /** 是否忽略未知属性 默认：true */
         private boolean ignoreUnknownProperties = true;
 
-        @EqualsAndHashCode.Exclude @ToString.Exclude
-        private transient boolean ignoreUnknownPropertiesConfigured;
+        @Getter(AccessLevel.NONE)
+        @Setter(AccessLevel.NONE)
+        @EqualsAndHashCode.Exclude
+        @ToString.Exclude
+        private boolean ignoreUnknownPropertiesConfigured;
 
         /** 是否将超出 JavaScript 安全整数范围的业务整数输出为字符串 默认：false */
         private boolean writeLargeIntegersAsString = false;

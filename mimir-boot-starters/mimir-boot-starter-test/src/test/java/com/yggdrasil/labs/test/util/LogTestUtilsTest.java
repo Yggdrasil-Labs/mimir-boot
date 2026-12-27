@@ -398,17 +398,7 @@ class LogTestUtilsTest {
         ListAppender<ILoggingEvent> outer = LogTestUtils.setupLogger(target.getName());
         try {
             RuntimeException thrown =
-                    assertThrows(
-                            RuntimeException.class,
-                            () -> {
-                                ListAppender<ILoggingEvent> inner =
-                                        LogTestUtils.setupLogger(target.getName());
-                                try {
-                                    throw new IllegalStateException("boom");
-                                } finally {
-                                    LogTestUtils.cleanupLogger(target, inner);
-                                }
-                            });
+                    assertThrows(RuntimeException.class, () -> runFailingInnerCapture(target));
             assertEquals("boom", thrown.getMessage());
             assertEquals(Level.TRACE, target.getLevel());
             target.trace("after-exception");
@@ -418,6 +408,15 @@ class LogTestUtilsTest {
         }
         assertLoggerRestored(target, Level.INFO, true);
         resetLogger(target, null, true);
+    }
+
+    private static void runFailingInnerCapture(Logger target) {
+        ListAppender<ILoggingEvent> inner = LogTestUtils.setupLogger(target.getName());
+        try {
+            throw new IllegalStateException("boom");
+        } finally {
+            LogTestUtils.cleanupLogger(target, inner);
+        }
     }
 
     @Test

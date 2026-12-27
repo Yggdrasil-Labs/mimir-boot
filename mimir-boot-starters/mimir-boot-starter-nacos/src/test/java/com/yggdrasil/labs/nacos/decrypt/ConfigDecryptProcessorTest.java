@@ -441,9 +441,8 @@ class ConfigDecryptProcessorTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            assertThrows(
-                    IllegalStateException.class,
-                    () -> new ConfigDecryptProcessor(properties).process(environment));
+            ConfigDecryptProcessor processor = new ConfigDecryptProcessor(properties);
+            assertThrows(IllegalStateException.class, () -> processor.process(environment));
             assertTrue(
                     appender.list.stream()
                             .map(ILoggingEvent::getFormattedMessage)
@@ -464,9 +463,8 @@ class ConfigDecryptProcessorTest {
                         new MapPropertySource(
                                 "test", Map.of("test.key", "SECRET(" + valid + ")SECRET(")));
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> new ConfigDecryptProcessor(properties).process(environment));
+        ConfigDecryptProcessor processor = new ConfigDecryptProcessor(properties);
+        assertThrows(IllegalStateException.class, () -> processor.process(environment));
     }
 
     @Test

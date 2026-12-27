@@ -659,9 +659,12 @@ class TracingTaskExecutionAutoConfigurationTest {
         assertThat(body.spanId()).isEqualTo(PARENT.getSpanId());
         assertThat(body.requestId()).isEqualTo(requestId);
         assertThat(body.tenant()).isEqualTo(tenant);
+        List<Seen> recordedEvents = List.copyOf(EVENTS);
         if (withBusiness) {
-            assertThat(EVENTS).extracting(Seen::phase).containsExactly("before", "body", "after");
-            assertThat(EVENTS)
+            assertThat(recordedEvents)
+                    .extracting(Seen::phase)
+                    .containsExactly("before", "body", "after");
+            assertThat(recordedEvents)
                     .allSatisfy(
                             seen -> {
                                 assertThat(seen.traceId()).isEqualTo(PARENT.getTraceId());
@@ -670,7 +673,7 @@ class TracingTaskExecutionAutoConfigurationTest {
                                 assertThat(seen.tenant()).isEqualTo(tenant);
                             });
         } else {
-            assertThat(EVENTS).extracting(Seen::phase).containsExactly("body");
+            assertThat(recordedEvents).extracting(Seen::phase).containsExactly("body");
         }
         assertWorkerRestored(executor);
     }

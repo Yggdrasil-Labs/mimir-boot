@@ -71,9 +71,10 @@ class TraceMdcScopeTest {
     @Test
     void noopAndValidationWorkAsExpected() {
         assertSame(TraceMdcScope.noop(), TraceMdcScope.capture());
-        assertThrows(
-                IllegalStateException.class,
-                () -> TraceMdcScope.noop().set("traceId", "a", "spanId", "b"));
+        try (TraceMdcScope noop = TraceMdcScope.noop()) {
+            assertThrows(
+                    IllegalStateException.class, () -> noop.set("traceId", "a", "spanId", "b"));
+        }
         assertThrows(IllegalArgumentException.class, () -> TraceMdcScope.put(null, "v"));
         assertThrows(IllegalArgumentException.class, () -> TraceMdcScope.capture((String[]) null));
         assertThrows(IllegalArgumentException.class, () -> TraceMdcScope.capture("k", null));

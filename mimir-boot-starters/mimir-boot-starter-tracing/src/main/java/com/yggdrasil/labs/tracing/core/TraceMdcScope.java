@@ -50,6 +50,7 @@ public final class TraceMdcScope implements AutoCloseable {
      * @return 关闭时恢复原值的作用域
      * @throws IllegalArgumentException 任一键为 {@code null} 时抛出
      */
+    @SuppressWarnings("java:S1181") // 必须捕获 Error 以回滚首个已写入的 MDC 键并原样重抛。
     public static TraceMdcScope put(String key1, String value1, String key2, String value2) {
         requireKey(key1);
         requireKey(key2);
@@ -167,8 +168,8 @@ public final class TraceMdcScope implements AutoCloseable {
         }
     }
 
-    // 仅在回滚异常不是主异常同一实例时才加入 suppressed，避免自引用。
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    // 仅在回滚异常不是主异常同一实例时才加入 suppressed，避免自引用；回滚阶段需捕获 Error 而不覆盖主异常。
+    @SuppressWarnings({"java:S1181", "PMD.CompareObjectsWithEquals"})
     private static void applyValueSafely(String key, String value, Throwable primary) {
         try {
             applyValue(key, value);

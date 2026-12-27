@@ -121,9 +121,10 @@ class MdcScopeTest {
         }
         assertEquals("old-trace", MDC.get("traceId"));
         assertNull(MDC.get("spanId"));
-        assertThrows(
-                IllegalStateException.class,
-                () -> MdcScope.noop().set("traceId", "x", "spanId", "y"));
+        try (MdcScope noop = MdcScope.noop()) {
+            assertThrows(
+                    IllegalStateException.class, () -> noop.set("traceId", "x", "spanId", "y"));
+        }
     }
 
     @Test

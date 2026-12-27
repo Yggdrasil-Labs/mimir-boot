@@ -63,10 +63,10 @@ class AuditMetaObjectHandlerIT {
                             createTables(jdbc);
                             AuditRecordMapper mapper = context.getBean(AuditRecordMapper.class);
 
-                            AuditRecord record = new AuditRecord();
-                            record.id = 1L;
-                            record.name = "initial";
-                            assertEquals(1, mapper.insert(record));
+                            AuditRecord auditRecord = new AuditRecord();
+                            auditRecord.id = 1L;
+                            auditRecord.name = "initial";
+                            assertEquals(1, mapper.insert(auditRecord));
 
                             AuditRecord inserted = mapper.selectById(1L);
                             assertEquals("alice", inserted.createBy);
@@ -172,10 +172,10 @@ class AuditMetaObjectHandlerIT {
                             createTables(jdbc);
                             AuditRecordMapper mapper = context.getBean(AuditRecordMapper.class);
 
-                            AuditRecord record = new AuditRecord();
-                            record.id = 30L;
-                            record.name = "custom";
-                            assertEquals(1, mapper.insert(record));
+                            AuditRecord auditRecord = new AuditRecord();
+                            auditRecord.id = 30L;
+                            auditRecord.name = "custom";
+                            assertEquals(1, mapper.insert(auditRecord));
                             assertEquals("custom-insert", mapper.selectById(30L).updateBy);
                             assertNull(mapper.selectById(30L).createBy);
 

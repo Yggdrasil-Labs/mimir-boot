@@ -15,6 +15,8 @@ import lombok.Data;
  * @since 1.0.0
  */
 @Data
+@SuppressWarnings(
+        "java:S2157") // 仅用于 copyWithTraceId 内部通过 Object.clone 保留子类类型，不覆写 clone() 以避免触发 java:S2975。
 public class R<T extends Serializable> implements Serializable, Cloneable {
 
     @Serial private static final long serialVersionUID = 1L;

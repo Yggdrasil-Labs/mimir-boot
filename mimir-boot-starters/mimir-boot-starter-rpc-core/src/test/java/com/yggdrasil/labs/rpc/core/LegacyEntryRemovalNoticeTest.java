@@ -211,7 +211,7 @@ final class ScopeOnlyBridge implements RpcTracerBridge {
         "callAsync,whenComplete"
     })
     void readme_examples_preserve_error_and_complete_failure_once(
-            String method, String failureStage) throws Exception {
+            String method, String failureStage) {
         AssertionError primary = new AssertionError(failureStage);
         List<String> events = new ArrayList<>();
         AtomicReference<Throwable> observedError = new AtomicReference<>();
@@ -251,8 +251,7 @@ final class ScopeOnlyBridge implements RpcTracerBridge {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readme_async_registration_error_after_callback_keeps_one_terminal(boolean success)
-            throws Exception {
+    void readme_async_registration_error_after_callback_keeps_one_terminal(boolean success) {
         List<String> events = new ArrayList<>();
         AtomicReference<Throwable> observedError = new AtomicReference<>();
         AssertionError callbackError = new AssertionError("callback");

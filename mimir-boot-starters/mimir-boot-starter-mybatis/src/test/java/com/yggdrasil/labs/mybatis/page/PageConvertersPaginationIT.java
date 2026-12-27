@@ -89,14 +89,17 @@ class PageConvertersPaginationIT {
                     PageRequest overflow = new PageRequest(Long.MAX_VALUE / 2L + 2L, 2L);
                     assertThrows(
                             IllegalArgumentException.class,
-                            () -> {
-                                Page<PageItem> page = PageConverters.toMybatisPage(overflow);
-                                page.setSearchCount(searchCount);
-                                mapper.selectPage(page, null);
-                            });
+                            () -> selectOverflowPage(mapper, overflow, searchCount));
                     assertEquals(0, counter.count());
                     assertEquals(2L, result1.getSize());
                 });
+    }
+
+    private static void selectOverflowPage(
+            PageItemMapper mapper, PageRequest request, boolean searchCount) {
+        Page<PageItem> page = PageConverters.toMybatisPage(request);
+        page.setSearchCount(searchCount);
+        mapper.selectPage(page, null);
     }
 
     @Configuration(proxyBeanMethods = false)
