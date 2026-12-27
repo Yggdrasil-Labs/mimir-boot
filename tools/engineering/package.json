@@ -15,8 +15,8 @@
     "acorn-walk": "8.3.4",
     "eslint-scope": "8.4.0",
     "js-yaml": "5.4.3",
-    "markdown-it": "15.0.3",
-    "markdownlint-cli2": "0.24.0"
+    "markdown-it": "15.1.0",
+    "markdownlint-cli2": "0.24.2"
   },
   "overrides": {
     "markdownlint-cli2": {
