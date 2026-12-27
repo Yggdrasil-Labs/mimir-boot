@@ -66,6 +66,13 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- SLF4J API：仅 MdcScope 使用，optional 不向下游传递，版本由 BOM/Boot 管理 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <optional>true</optional>
+        </dependency>
+
         <!-- 测试依赖 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

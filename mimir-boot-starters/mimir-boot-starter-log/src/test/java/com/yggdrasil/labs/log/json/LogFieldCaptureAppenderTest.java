@@ -78,7 +78,7 @@ class LogFieldCaptureAppenderTest {
         assertEquals(1, calls.get());
         assertEquals("o-1", FieldSnapshot.find(event).attributes().get("orderId"));
         assertEquals(List.of(1, 2), FieldSnapshot.find(event).attributes().get("items"));
-        assertTrue(FieldSnapshot.find(event).extended());
+        assertTrue(FieldSnapshot.find(event).errors().isEmpty());
     }
 
     @Test
@@ -361,7 +361,7 @@ class LogFieldCaptureAppenderTest {
                     return Map.of("outer", true);
                 });
         appender.doAppend(event("business"));
-        assertFalse(FieldSnapshot.find(nested.get()).extended());
+        assertEquals(1, calls.get());
         assertTrue(FieldSnapshot.find(nested.get()).attributes().isEmpty());
         assertTrue(FieldSnapshot.find(nested.get()).errors().isEmpty());
         appender.doAppend(event("business"));
@@ -399,7 +399,7 @@ class LogFieldCaptureAppenderTest {
         assertEquals("inner", nested.getFormattedMessage());
         FieldSnapshot snapshot = FieldSnapshot.find(nested);
         assertNotNull(snapshot, "同一采集出口的重入事件也必须固定基础字段");
-        assertFalse(snapshot.extended());
+        assertFalse(snapshot.attributes().containsKey("outer"));
         assertTrue(snapshot.errors().isEmpty());
         assertEquals(Map.of("nested", Map.of("n", 1)), snapshot.attributes());
         assertEquals("masked", snapshot.maskRules().maskValue("nested-secret"));
@@ -512,10 +512,23 @@ class LogFieldCaptureAppenderTest {
     }
 
     @Test
+    void capturesValidBaseFieldsAlongsideInvalidKeys() {
+        LoggingEvent event = event("business");
+        event.addKeyValuePair(new KeyValuePair(null, "ignored"));
+        event.addKeyValuePair(new KeyValuePair("orderId", "o-1"));
+        appender.doAppend(event);
+
+        FieldSnapshot snapshot = FieldSnapshot.find(event);
+        assertEquals(Map.of("orderId", "o-1"), snapshot.attributes());
+        assertEquals(List.of(new ProcessingError(null, null, "invalid_value")), snapshot.errors());
+    }
+
+    @Test
     void capturesBaseBeforeRegistrationAndAfterOwnerCloses() {
         LoggingEvent before = event("business");
         appender.doAppend(before);
-        assertFalse(FieldSnapshot.find(before).extended());
+        assertTrue(FieldSnapshot.find(before).attributes().isEmpty());
+        assertTrue(FieldSnapshot.find(before).errors().isEmpty());
         AtomicInteger calls = new AtomicInteger();
         register(
                 "tagger",
@@ -525,12 +538,13 @@ class LogFieldCaptureAppenderTest {
                 });
         LoggingEvent live = event("business");
         appender.doAppend(live);
+        assertEquals(Map.of("live", true), FieldSnapshot.find(live).attributes());
         LogFieldProviderRegistry.clear(new Object());
         assertEquals(1, LogFieldProviderRegistry.current().size());
         LogFieldProviderRegistry.clear(owner);
         LoggingEvent after = event("business");
         appender.doAppend(after);
-        assertFalse(FieldSnapshot.find(after).extended());
+        assertTrue(FieldSnapshot.find(after).attributes().isEmpty());
         assertTrue(FieldSnapshot.find(after).errors().isEmpty());
         assertEquals(1, calls.get());
     }

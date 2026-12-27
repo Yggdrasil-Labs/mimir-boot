@@ -27,7 +27,7 @@ import com.yggdrasil.labs.rpc.dubbo.filter.RpcDubboClusterFilter;
 import com.yggdrasil.labs.rpc.dubbo.filter.RpcDubboFilter;
 import com.yggdrasil.labs.rpc.dubbo.filter.RpcDubboProviderTracingFilter;
 import com.yggdrasil.labs.rpc.dubbo.support.RpcDubboSupportHolder;
-import com.yggdrasil.labs.tracing.tracing.TraceObservationHandler;
+import com.yggdrasil.labs.tracing.core.TraceObservationHandler;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;

@@ -9,6 +9,7 @@ import {
     addFinding,
     appendResult,
     createCheck,
+    createRunId,
     createRunReport,
     finalizeReport,
     writeReport,
@@ -180,19 +181,6 @@ export async function runCommand({ command, args, cwd, logPath }) {
     });
 }
 
-function checkFromProcess(id, result, logPath, reasonPrefix = '检查返回非零退出码') {
-    const status = result.exitCode === 0 ? 'passed' : result.exitCode === 1 ? 'failed' : 'error';
-    return createCheck({
-        id,
-        command: [],
-        logPath,
-        status,
-        required: true,
-        exitCode: result.exitCode,
-        reason: status === 'passed' ? null : `${reasonPrefix}${result.error ? `：${result.error.message}` : ''}`,
-    });
-}
-
 function stageCheck(id, status, reason = null, required = true) {
     const exitCode = status === 'passed' ? 0 : status === 'failed' ? 1 : status === 'error' ? 2 : null;
     return createCheck({ id, status, required, exitCode, reason, durationMs: 0 });
@@ -250,7 +238,7 @@ async function finishCancelledJava(report, options, runStarted) {
     appendJavaCancellation(report);
     finalizeReport(report);
     report.finishedAt = new Date().toISOString();
-    report.durationMs = Date.now() - runStarted;
+    report.durationMs = Math.max(0, Math.round(performance.now() - runStarted));
     await writeReport(options.report, report);
     return report;
 }
@@ -260,7 +248,7 @@ async function runJavaQualityInternal(options) {
         options.reportDirectory = await mkdtemp(path.join(tmpdir(), 'mimir-java-quality-'));
     }
     if (!options.report) options.report = path.join(options.reportDirectory, 'java-quality-report.json');
-    const runId = options.runId || `java-${Date.now()}-${process.pid}`;
+    const runId = options.runId || createRunId('java');
     const report = await createRunReport({
         root: options.root,
         reportDirectory: options.reportDirectory,
@@ -271,7 +259,7 @@ async function runJavaQualityInternal(options) {
     });
     report.toolVersions.java = null;
     report.toolVersions.maven = null;
-    const runStarted = Date.now();
+    const runStarted = performance.now();
     if (cancellationSignal) {
         appendResult(report, {
             check: createCheck({ id: 'java-version', status: 'error', exitCode: 2, reason: cancellationReason() }),
@@ -523,7 +511,7 @@ async function runJavaQualityInternal(options) {
     if (cancellationSignal) appendJavaCancellation(report);
     finalizeReport(report);
     report.finishedAt = new Date().toISOString();
-    report.durationMs = Date.now() - runStarted;
+    report.durationMs = Math.max(0, Math.round(performance.now() - runStarted));
     await writeReport(options.report, report);
     return report;
 }

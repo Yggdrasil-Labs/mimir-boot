@@ -64,6 +64,44 @@ class TracingTasksTest {
     private final ObservationRegistry registry = ObservationRegistry.create();
     private final TracingTasks tasks = new TracingTasks(registry);
 
+    @Test
+    void legacyMdcSnapshotUsesCurrentSpanAndRestoresBothThreads() {
+        TaskDecorator wrapped =
+                MdcTasks.compose(
+                        task ->
+                                () -> {
+                                    assertThat(MDC.get("traceId"))
+                                            .isEqualTo(SUBMITTER.getTraceId());
+                                    assertThat(MDC.get("tenantId")).isEqualTo("submitter");
+                                    task.run();
+                                });
+        Map<String, String> original = Map.of("traceId", "stale", "tenantId", "submitter");
+        Runnable decorated;
+        Scope submitter = Span.wrap(SUBMITTER).makeCurrent();
+        try (submitter) {
+            // 原生桥可能在 makeCurrent 时同步 MDC，进入作用域后再模拟已有的过期身份。
+            MDC.setContextMap(original);
+            decorated =
+                    tasks.composeLegacyMdc(wrapped)
+                            .decorate(
+                                    () -> {
+                                        assertThat(Span.current().getSpanContext())
+                                                .isEqualTo(SUBMITTER);
+                                        assertThat(MDC.get("spanId"))
+                                                .isEqualTo(SUBMITTER.getSpanId());
+                                        throw new IllegalStateException("task failed");
+                                    });
+            assertThat(MDC.getCopyOfContextMap()).isEqualTo(original);
+        }
+
+        Map<String, String> worker = Map.of("traceId", "worker", "tenantId", "worker");
+        MDC.setContextMap(worker);
+        assertThatThrownBy(decorated::run)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("task failed");
+        assertThat(MDC.getCopyOfContextMap()).isEqualTo(worker);
+    }
+
     @AfterEach
     void reset() {
         MDC.clear();

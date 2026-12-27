@@ -10,16 +10,16 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.slf4j.MDC;
 import org.springframework.http.server.observation.DefaultServerRequestObservationConvention;
 import org.springframework.http.server.observation.ServerHttpObservationDocumentation;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
 import org.springframework.http.server.observation.ServerRequestObservationConvention;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
-import com.yggdrasil.labs.tracing.tracing.TraceContextPropagation;
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
+import com.yggdrasil.labs.tracing.core.TraceContextPropagation;
+import com.yggdrasil.labs.tracing.core.TraceMdcScope;
+import com.yggdrasil.labs.tracing.core.TraceScope;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 
 import io.micrometer.observation.Observation;
 import io.opentelemetry.api.trace.Span;
@@ -85,11 +85,11 @@ final class TracingServletFilter extends ServerHttpObservationFilter {
         }
         Observation observation = lifecycle.observation();
         boolean noop = observation == null || observation.isNoop();
-        String previousRequestId = MDC.get(REQUEST_ID_KEY);
         // 守卫必须在 openScope 之前捕获进入前的线程上下文与 MDC，确保 Scope.reset 或异常退出时精准归还。
         try (TraceScope outerGuard = noop ? null : new TraceScope(Context.current());
-                Observation.Scope ignored = noop ? null : observation.openScope()) {
-            prepareActiveDispatch(response, lifecycle, noop);
+                Observation.Scope ignored = noop ? null : observation.openScope();
+                TraceMdcScope spanMdc = prepareActiveSpanMdc(response, lifecycle, noop);
+                TraceMdcScope requestIdMdc = prepareActiveRequestIdMdc(response, lifecycle)) {
             try {
                 chain.doFilter(request, response);
             } catch (IOException | ServletException | RuntimeException | Error failure) {
@@ -98,24 +98,32 @@ final class TracingServletFilter extends ServerHttpObservationFilter {
             } finally {
                 finalizeDispatch(request, lifecycle);
             }
-        } finally {
-            restoreRequestId(previousRequestId);
         }
     }
 
-    private static void prepareActiveDispatch(
+    private static TraceMdcScope prepareActiveSpanMdc(
             HttpServletResponse response, TraceRequestLifecycle lifecycle, boolean noop) {
         if (!noop) {
             lifecycle.traceContext(Context.current());
             var spanContext = Span.current().getSpanContext();
             if (spanContext.isValid()) {
-                MDC.put("traceId", spanContext.getTraceId());
-                MDC.put("spanId", spanContext.getSpanId());
+                TraceMdcScope spanScope =
+                        TraceMdcScope.put(
+                                "traceId",
+                                spanContext.getTraceId(),
+                                "spanId",
+                                spanContext.getSpanId());
                 response.setHeader("X-Trace-Id", spanContext.getTraceId());
+                return spanScope;
             }
         }
+        return TraceMdcScope.noop();
+    }
+
+    private static TraceMdcScope prepareActiveRequestIdMdc(
+            HttpServletResponse response, TraceRequestLifecycle lifecycle) {
         response.setHeader(REQUEST_ID_HEADER, lifecycle.requestId());
-        MDC.put(REQUEST_ID_KEY, lifecycle.requestId());
+        return TraceMdcScope.put(REQUEST_ID_KEY, lifecycle.requestId());
     }
 
     private void finalizeDispatch(HttpServletRequest request, TraceRequestLifecycle lifecycle) {
@@ -130,14 +138,6 @@ final class TracingServletFilter extends ServerHttpObservationFilter {
             } catch (IllegalStateException ignoredCompletion) {
                 logger.debug("异步监听器注册时请求已结束，交由容器终态收尾。");
             }
-        }
-    }
-
-    private static void restoreRequestId(String previousRequestId) {
-        if (previousRequestId == null) {
-            MDC.remove(REQUEST_ID_KEY);
-        } else {
-            MDC.put(REQUEST_ID_KEY, previousRequestId);
         }
     }
 

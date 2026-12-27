@@ -2,9 +2,13 @@ package com.yggdrasil.labs.test.arch;
 
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.AbstractClassesTransformer;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -59,34 +63,56 @@ final class LayerRules {
                     }
                 };
         ArchCondition<JavaClasses> countLayers =
-                new ArchCondition<>("包含至少 2 个有类的层") {
+                new ArchCondition<>("包含至少 2 个可唯一归属且有类的层") {
                     @Override
                     public void check(JavaClasses classes, ConditionEvents events) {
-                        long count =
-                                layers.values().stream()
-                                        .filter(
-                                                packages ->
-                                                        classes.stream()
-                                                                .anyMatch(
-                                                                        javaClass ->
-                                                                                packages.stream()
-                                                                                        .anyMatch(
-                                                                                                packageName ->
-                                                                                                        ArchPackages
-                                                                                                                .contains(
-                                                                                                                        packageName,
-                                                                                                                        javaClass
-                                                                                                                                .getPackageName()))))
-                                        .count();
+                        Set<String> populatedLayers = new LinkedHashSet<>();
+                        List<String> ambiguousClasses = new ArrayList<>();
+                        for (JavaClass javaClass : classes) {
+                            List<String> matched =
+                                    matchedLayers(javaClass.getPackageName(), layers);
+                            if (matched.size() == 1) {
+                                populatedLayers.add(matched.get(0));
+                            } else if (matched.size() > 1) {
+                                ambiguousClasses.add(
+                                        javaClass.getName()
+                                                + " -> ["
+                                                + String.join(", ", matched)
+                                                + "]");
+                            }
+                        }
+                        if (!ambiguousClasses.isEmpty()) {
+                            events.add(
+                                    SimpleConditionEvent.violated(
+                                            classes,
+                                            "存在归属多个重叠层的类，无法唯一归属："
+                                                    + String.join("; ", ambiguousClasses)));
+                        }
                         events.add(
                                 new SimpleConditionEvent(
                                         classes,
-                                        count >= 2,
-                                        "有类的层少于 2 个，实际为 " + count + "；请检查根包、层包与导入范围"));
+                                        populatedLayers.size() >= 2,
+                                        "有类的层少于 2 个，实际为 "
+                                                + populatedLayers.size()
+                                                + "；请检查根包、层包与导入范围"));
                     }
                 };
         return CompositeArchRule.of(
                         ArchRule.Factory.create(allClasses, countLayers, Priority.MEDIUM))
                 .and(rule);
+    }
+
+    private static List<String> matchedLayers(
+            String packageName, Map<String, List<String>> layers) {
+        List<String> matched = new ArrayList<>();
+        for (Map.Entry<String, List<String>> layer : layers.entrySet()) {
+            boolean belongs =
+                    layer.getValue().stream()
+                            .anyMatch(declared -> ArchPackages.contains(declared, packageName));
+            if (belongs) {
+                matched.add(layer.getKey());
+            }
+        }
+        return matched;
     }
 }

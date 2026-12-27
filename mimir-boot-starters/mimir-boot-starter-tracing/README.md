@@ -51,5 +51,6 @@ management:
 - [Feign Starter](../mimir-boot-starter-feign/README.md) 在受支持的传输位置按实际发送记 Span，重试配置由应用继续管理。
 - [Dubbo Starter](../mimir-boot-starter-dubbo/README.md) 的客户端 Span 对应集群调用，每次到达提供端的尝试分别产生服务端 Span。
 - Boot 默认平台线程池可自动装饰。自定义执行器或 `DeferredResult` 的业务线程使用注入的 `TracingTasks.wrap`，自定义执行器的装饰器使用 `TracingTasks.compose`。任务复用提交时的父上下文。
+- 引入 Log Starter 后，业务 MDC 的传播遵循 [Log 的 MDC 开关与升级说明](../mimir-boot-starter-log/README.md#mdc-扩展支持)。未引入 Log 时不读取 `mimir.boot.log.mdc.enabled`。
 
 关闭 `mimir.boot.tracing.enabled` 后同时关闭 Mimir 导出，以恢复 Starter 原有的请求身份与 RPC 行为。

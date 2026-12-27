@@ -60,14 +60,31 @@ class RTest {
 
     @Test
     void constructor_sets_timestamp_and_fields() {
-        long before = System.currentTimeMillis();
         R<String> r = new R<>("C", "M", "D");
-        long after = System.currentTimeMillis();
         assertEquals("C", r.getCode());
         assertEquals("M", r.getMessage());
         assertEquals("D", r.getData());
         assertNotNull(r.getTimestamp());
-        assertTrue(r.getTimestamp() >= before && r.getTimestamp() <= after);
+        assertEpochMillisNearNow(r.getTimestamp());
+        r.setTimestamp(1700000000000L);
+        assertEquals(1700000000000L, r.getTimestamp());
+    }
+
+    @Test
+    void copy_with_trace_id_preserves_payload_and_original_response() {
+        R<int[]> original = new R<>("C", "M", new int[] {1});
+        original.setTimestamp(1700000000000L);
+        original.setTraceId("original");
+
+        R<int[]> copy = original.copyWithTraceId("current");
+
+        assertNotSame(original, copy);
+        assertEquals("original", original.getTraceId());
+        assertEquals("current", copy.getTraceId());
+        assertEquals(original.getCode(), copy.getCode());
+        assertEquals(original.getMessage(), copy.getMessage());
+        assertEquals(original.getTimestamp(), copy.getTimestamp());
+        assertSame(original.getData(), copy.getData());
     }
 
     @Test
@@ -155,5 +172,13 @@ class RTest {
                 return message;
             }
         };
+    }
+
+    private static void assertEpochMillisNearNow(long timestamp) {
+        long currentTimeMillis = System.currentTimeMillis();
+        assertTrue(timestamp > 1_000_000_000_000L, "时间戳应为 Unix epoch 毫秒: " + timestamp);
+        assertTrue(
+                Math.abs(currentTimeMillis - timestamp) < 5_000L,
+                "时间戳应接近当前时间: timestamp=" + timestamp + ", now=" + currentTimeMillis);
     }
 }

@@ -1,19 +1,34 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { DOMParser } from '@xmldom/xmldom';
 import { projectRoot, writeText } from './runtime.mjs';
 
-export const starterArtifacts = [
-    'mimir-boot-starter-exception',
-    'mimir-boot-starter-log',
-    'mimir-boot-starter-web',
-    'mimir-boot-starter-rpc-core',
-    'mimir-boot-starter-dubbo',
-    'mimir-boot-starter-feign',
-    'mimir-boot-starter-nacos',
-    'mimir-boot-starter-mybatis',
-    'mimir-boot-starter-mybatis-processor',
-    'mimir-boot-starter-tracing',
-    'mimir-boot-starter-test',
-];
+const MAVEN_NAMESPACE = 'http://maven.apache.org/POM/4.0.0';
+const TEST_STARTER_ARTIFACT = 'mimir-boot-starter-test';
+
+/** 从 mimir-boot-starters/pom.xml 读取 Starter 模块列表，作为全仓唯一事实源。 */
+export function readStarterArtifacts(root = projectRoot) {
+    const startersPomPath = path.join(root, 'mimir-boot-starters', 'pom.xml');
+    const source = readFileSync(startersPomPath, 'utf8');
+    const document = new DOMParser({
+        onError: (level, message) => {
+            if (level === 'error' || level === 'fatalError') {
+                throw new Error(`解析 ${startersPomPath} 失败：${message}`);
+            }
+        },
+    }).parseFromString(source, 'application/xml');
+    const modules = [];
+    for (const node of Array.from(document.getElementsByTagNameNS(MAVEN_NAMESPACE, 'module'))) {
+        const name = (node.textContent || '').trim();
+        if (name) modules.push(name);
+    }
+    if (modules.length === 0) {
+        throw new Error(`${startersPomPath} 未声明任何 <module>`);
+    }
+    return modules;
+}
+
+export const starterArtifacts = readStarterArtifacts(projectRoot);
 
 function escapeXml(value) {
     return String(value)
@@ -125,10 +140,14 @@ public final class ParentQualityContract {
 }
 `;
 
-function consumerPom(revision, repositoryDir) {
+export function renderConsumerPom(revision, repositoryDir, artifacts = starterArtifacts) {
+    if (!artifacts.includes(TEST_STARTER_ARTIFACT)) {
+        throw new Error(`Starter 清单缺少 ${TEST_STARTER_ARTIFACT}，无法生成消费者测试依赖`);
+    }
     const dependencies = [
-        ...starterArtifacts.slice(0, -1).map((artifact) => `        <dependency><groupId>io.github.yggdrasil-labs</groupId><artifactId>${artifact}</artifactId></dependency>`),
-        '        <dependency><groupId>io.github.yggdrasil-labs</groupId><artifactId>mimir-boot-starter-test</artifactId><scope>test</scope></dependency>',
+        ...artifacts.map((artifact) => artifact === TEST_STARTER_ARTIFACT
+            ? `        <dependency><groupId>io.github.yggdrasil-labs</groupId><artifactId>${artifact}</artifactId><scope>test</scope></dependency>`
+            : `        <dependency><groupId>io.github.yggdrasil-labs</groupId><artifactId>${artifact}</artifactId></dependency>`),
         '        <dependency><groupId>org.apache.rocketmq</groupId><artifactId>rocketmq-spring-boot-starter</artifactId></dependency>',
         '        <dependency><groupId>co.elastic.clients</groupId><artifactId>elasticsearch-java</artifactId></dependency>',
     ].join('\n');
@@ -234,7 +253,7 @@ function failureConsumerPom(revision, repositoryDir) {
 }
 
 export async function writeConsumerFixture(directory, revision, repositoryDir) {
-    await writeText(path.join(directory, 'pom.xml'), consumerPom(revision, repositoryDir));
+    await writeText(path.join(directory, 'pom.xml'), renderConsumerPom(revision, repositoryDir));
     await writeText(path.join(directory, 'code/main/io/github/yggdrasil/labs/fixture/ParentQualityContract.java'), consumerMain);
     const testDirectory = path.join(directory, 'code/tests/io/github/yggdrasil/labs/fixture');
     await writeText(path.join(testDirectory, 'IsolatedConsumerTest.java'), consumerTest);

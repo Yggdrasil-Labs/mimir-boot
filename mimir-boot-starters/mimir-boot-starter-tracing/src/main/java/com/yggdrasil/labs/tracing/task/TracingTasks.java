@@ -6,8 +6,10 @@ import java.util.function.UnaryOperator;
 import org.slf4j.MDC;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.util.Assert;
+import org.springframework.util.ClassUtils;
 
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
+import com.yggdrasil.labs.tracing.core.TraceMdcScope;
+import com.yggdrasil.labs.tracing.core.TraceScope;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -23,6 +25,8 @@ import io.opentelemetry.context.Context;
  */
 public final class TracingTasks {
     private static final String REQUEST_ID = "requestId";
+    private static final String MDC_TASK_DECORATOR_CLASS =
+            "com.yggdrasil.labs.log.task.MdcTaskDecorator";
     private final ObservationRegistry registry;
     private final UnaryOperator<TaskDecorator> mdcOuter;
 
@@ -60,15 +64,62 @@ public final class TracingTasks {
         if (business instanceof TracingTaskDecorator decorated && decorated.owner.equals(this)) {
             return business;
         }
+        boolean legacyMdc =
+                business != null
+                        && ClassUtils.isPresent(
+                                MDC_TASK_DECORATOR_CLASS, TracingTasks.class.getClassLoader())
+                        && LogMdcDecoratorBridge.isLegacyMdcDecorator(business);
+        if (legacyMdc && !ClassUtils.hasMethod(business.getClass(), "unwrapBusiness")) {
+            return composeLegacyMdc(business);
+        }
+        TaskDecorator effectiveBusiness =
+                legacyMdc ? LogMdcDecoratorBridge.unwrapBusiness(business) : business;
         TaskDecorator tracing =
                 runnable -> {
                     Assert.notNull(runnable, "runnable 不能为 null");
                     Snapshot snapshot =
                             new Snapshot(Span.current().getSpanContext(), MDC.get(REQUEST_ID));
-                    Runnable inner = business == null ? runnable : business.decorate(runnable);
+                    Runnable inner =
+                            effectiveBusiness == null
+                                    ? runnable
+                                    : effectiveBusiness.decorate(runnable);
                     return () -> run(snapshot, inner);
                 };
-        return new TracingTaskDecorator(this, mdcOuter.apply(tracing));
+        TaskDecorator outer = mdcOuter.apply(tracing);
+        if (legacyMdc) {
+            // MdcTasks.compose 对已有外层幂等，保证全量 MDC 始终位于追踪身份外层且仅包装一次。
+            outer = LogMdcDecoratorBridge.ensureOuterMdc(outer);
+        }
+        return new TracingTaskDecorator(this, outer);
+    }
+
+    // Log 2.4.0 无法拆出内层业务装饰器。仅在复制完整 MDC 时校正提交方身份，避免重复包装。
+    TaskDecorator composeLegacyMdc(TaskDecorator decorator) {
+        return new TracingTaskDecorator(
+                this,
+                task -> {
+                    Snapshot snapshot =
+                            new Snapshot(Span.current().getSpanContext(), MDC.get(REQUEST_ID));
+                    TraceScope identity = new TraceScope(Context.current());
+                    try (identity) {
+                        Runnable inner = decorator.decorate(task);
+                        return () -> run(snapshot, inner);
+                    }
+                });
+    }
+
+    private static final class LogMdcDecoratorBridge {
+        private static boolean isLegacyMdcDecorator(TaskDecorator decorator) {
+            return decorator instanceof com.yggdrasil.labs.log.task.MdcTaskDecorator;
+        }
+
+        private static TaskDecorator unwrapBusiness(TaskDecorator decorator) {
+            return ((com.yggdrasil.labs.log.task.MdcTaskDecorator) decorator).unwrapBusiness();
+        }
+
+        private static TaskDecorator ensureOuterMdc(TaskDecorator decorator) {
+            return com.yggdrasil.labs.log.task.MdcTasks.compose(decorator);
+        }
     }
 
     @SuppressWarnings({
@@ -77,24 +128,14 @@ public final class TracingTasks {
     }) // 作用域由 try-with-resources 逆序释放。
     private void run(Snapshot snapshot, Runnable task) {
         Observation.Scope previous = registry.getCurrentObservationScope();
-        String previousRequestId = MDC.get(REQUEST_ID);
         registry.setCurrentObservationScope(null);
-        try (TraceScope trace =
-                new TraceScope(Context.root().with(Span.wrap(snapshot.context())))) {
-            setRequestId(snapshot.requestId());
+        try (TraceMdcScope requestScope = TraceMdcScope.put(REQUEST_ID, snapshot.requestId());
+                TraceScope trace =
+                        new TraceScope(Context.root().with(Span.wrap(snapshot.context())))) {
             task.run();
         } finally {
-            setRequestId(previousRequestId);
             // 不 close/stop 原 Observation：其生命周期仍归工作线程原拥有者。
             registry.setCurrentObservationScope(previous);
-        }
-    }
-
-    private static void setRequestId(String value) {
-        if (value == null) {
-            MDC.remove(REQUEST_ID);
-        } else {
-            MDC.put(REQUEST_ID, value);
         }
     }
 

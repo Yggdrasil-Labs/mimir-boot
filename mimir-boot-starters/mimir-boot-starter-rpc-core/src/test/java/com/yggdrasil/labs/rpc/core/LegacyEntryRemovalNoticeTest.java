@@ -2,6 +2,8 @@ package com.yggdrasil.labs.rpc.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URL;
@@ -11,6 +13,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -20,10 +28,18 @@ import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.yggdrasil.labs.rpc.core.context.RpcCallContext;
+import com.yggdrasil.labs.rpc.core.context.RpcCallMetadata;
 import com.yggdrasil.labs.rpc.core.context.RpcCallResult;
+import com.yggdrasil.labs.rpc.core.hook.RpcHook;
 import com.yggdrasil.labs.rpc.core.hook.RpcHookChain;
 import com.yggdrasil.labs.rpc.core.tracing.MdcRpcTracerBridge;
 import com.yggdrasil.labs.rpc.core.tracing.NoopRpcTracerBridge;
@@ -146,172 +162,235 @@ final class ScopeOnlyBridge implements RpcTracerBridge {
 
     @Test
     void readme_migration_examples_compile_strictly_and_clean_up() throws Exception {
+        List<String> events = new ArrayList<>();
+        AtomicReference<Throwable> observedError = new AtomicReference<>();
+        RpcHook hook = recordingHook(events, observedError, null, "");
+        assertEquals("ok", invokeExample("callSync", hook, () -> "ok"));
+        assertEquals(List.of("before", "after", "cleanup"), events);
+
+        events.clear();
+        IllegalStateException boom = new IllegalStateException("boom");
+        InvocationTargetException failure =
+                assertThrows(
+                        InvocationTargetException.class,
+                        () ->
+                                invokeExample(
+                                        "callSync",
+                                        hook,
+                                        () -> {
+                                            throw boom;
+                                        }));
+        assertSame(boom, failure.getCause());
+        assertSame(boom, observedError.get());
+        assertEquals(List.of("before", "onError", "cleanup"), events);
+
+        events.clear();
+        CompletableFuture<String> pending = new CompletableFuture<>();
+        var result = (CompletableFuture<?>) invokeExample("callAsync", hook, () -> pending);
+        assertEquals(List.of("before"), events);
+        pending.complete("ok");
+        assertEquals("ok", result.join());
+        assertEquals(List.of("before", "after", "cleanup"), events);
+
+        events.clear();
+        observedError.set(null);
+        CompletableFuture<String> failing = new CompletableFuture<>();
+        var failed = (CompletableFuture<?>) invokeExample("callAsync", hook, () -> failing);
+        failing.completeExceptionally(boom);
+        assertTrue(failed.isCompletedExceptionally());
+        assertSame(boom, observedError.get());
+        assertEquals(List.of("before", "onError", "cleanup"), events);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "callSync,before",
+        "callSync,remoteCall",
+        "callAsync,before",
+        "callAsync,remoteCall",
+        "callAsync,whenComplete"
+    })
+    void readme_examples_preserve_error_and_complete_failure_once(
+            String method, String failureStage) {
+        AssertionError primary = new AssertionError(failureStage);
+        List<String> events = new ArrayList<>();
+        AtomicReference<Throwable> observedError = new AtomicReference<>();
+        RpcHook hook = recordingHook(events, observedError, primary, failureStage);
+        Supplier<Object> remoteCall =
+                () -> {
+                    events.add("remoteCall");
+                    if ("remoteCall".equals(failureStage)) {
+                        throw primary;
+                    }
+                    return new CompletableFuture<String>() {
+                        @Override
+                        public CompletableFuture<String> whenComplete(
+                                BiConsumer<? super String, ? super Throwable> action) {
+                            events.add("whenComplete");
+                            throw primary;
+                        }
+                    };
+                };
+
+        InvocationTargetException failure =
+                assertThrows(
+                        InvocationTargetException.class,
+                        () -> invokeExample(method, hook, remoteCall));
+        assertSame(primary, failure.getCause(), "示例必须重抛同一个 Error");
+        assertSame(primary, observedError.get(), "onError 必须接收原始 Error");
+        List<String> expected = new ArrayList<>(List.of("before"));
+        if (!"before".equals(failureStage)) {
+            expected.add("remoteCall");
+        }
+        if ("whenComplete".equals(failureStage)) {
+            expected.add("whenComplete");
+        }
+        expected.addAll(List.of("onError", "cleanup"));
+        assertEquals(expected, events, "失败阶段：" + failureStage);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void readme_async_registration_error_after_callback_keeps_one_terminal(boolean success) {
+        List<String> events = new ArrayList<>();
+        AtomicReference<Throwable> observedError = new AtomicReference<>();
+        AssertionError callbackError = new AssertionError("callback");
+        AssertionError registrationError = new AssertionError("registration");
+        RpcHook hook = recordingHook(events, observedError, null, "");
+        CompletableFuture<String> future =
+                new CompletableFuture<>() {
+                    @Override
+                    public CompletableFuture<String> whenComplete(
+                            BiConsumer<? super String, ? super Throwable> action) {
+                        events.add("whenComplete");
+                        action.accept(success ? "ok" : null, success ? null : callbackError);
+                        throw registrationError;
+                    }
+                };
+
+        InvocationTargetException failure =
+                assertThrows(
+                        InvocationTargetException.class,
+                        () -> invokeExample("callAsync", hook, () -> future));
+        assertSame(registrationError, failure.getCause());
+        assertEquals(
+                List.of("before", "whenComplete", success ? "after" : "onError", "cleanup"),
+                events,
+                "注册失败不得重复完成或清理已经结束的调用");
+        if (success) {
+            assertNull(observedError.get());
+        } else {
+            assertSame(callbackError, observedError.get());
+        }
+    }
+
+    private static RpcHook recordingHook(
+            List<String> events,
+            AtomicReference<Throwable> observedError,
+            AssertionError primary,
+            String failureStage) {
+        return new RpcHook() {
+            @Override
+            public void before(RpcCallContext context) {
+                events.add("before");
+                if ("before".equals(failureStage)) {
+                    throw primary;
+                }
+            }
+
+            @Override
+            public void after(RpcCallContext context, RpcCallResult result) {
+                events.add("after");
+            }
+
+            @Override
+            public void onError(RpcCallContext context, RpcCallResult result) {
+                events.add("onError");
+                observedError.set(result.getError().orElseThrow());
+            }
+
+            @Override
+            public void cleanup(RpcCallContext context) {
+                events.add("cleanup");
+            }
+        };
+    }
+
+    private static Object invokeExample(String method, RpcHook hook, Supplier<?> remoteCall)
+            throws Exception {
+        RpcCallContext context =
+                RpcCallContext.create(RpcCallMetadata.builder().service("s").method("m").build());
+        return examples.getMethod(method, RpcHookChain.class, RpcCallContext.class, Supplier.class)
+                .invoke(null, new RpcHookChain(List.of(hook)), context, remoteCall);
+    }
+
+    private static URLClassLoader exampleLoader;
+    private static Class<?> examples;
+
+    @BeforeAll
+    static void compileReadmeExamples(@TempDir Path output) throws Exception {
+        // 只编译一次，示例正文由模块 README 持有，测试仅提供方法签名与依赖。
+        Path module = Path.of("mimir-boot-starters", "mimir-boot-starter-rpc-core");
+        Path readme =
+                Files.isDirectory(module) ? module.resolve("README.md") : Path.of("README.md");
+        String markdown = Files.readString(readme);
         String source =
                 """
 package example;
 
 import com.yggdrasil.labs.rpc.core.context.RpcCallContext;
-import com.yggdrasil.labs.rpc.core.context.RpcCallMetadata;
 import com.yggdrasil.labs.rpc.core.context.RpcCallResult;
 import com.yggdrasil.labs.rpc.core.hook.RpcAsyncHookInvocation;
-import com.yggdrasil.labs.rpc.core.hook.RpcHook;
 import com.yggdrasil.labs.rpc.core.hook.RpcHookChain;
 import com.yggdrasil.labs.rpc.core.hook.RpcHookInvocation;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 public final class MigrationExamples {
 
-    // README 同步示例
-    static <T> T callSync(RpcHookChain hookChain, RpcCallContext context, Supplier<T> remoteCall) {
-        long startNanos = System.nanoTime();
-        RpcHookInvocation invocation = hookChain.open(context);
-        try {
-            invocation.before();
-            T value = remoteCall.get();
-            invocation.completeSuccess(
-                    RpcCallResult.success(Duration.ofNanos(System.nanoTime() - startNanos)));
-            return value;
-        } catch (RuntimeException error) {
-            // primaryError 与 RpcCallResult.failure 中的异常为同一非 null 实例，完成后由调用方重抛
-            invocation.completeFailure(
-                    RpcCallResult.failure(Duration.ofNanos(System.nanoTime() - startNanos), error),
-                    error);
-            throw error;
-        } finally {
-            invocation.close();
-        }
+    public static <T> T callSync(
+            RpcHookChain hookChain, RpcCallContext context, Supplier<T> remoteCall) {
+%s
     }
 
-    // README 异步示例：终态交给完成回调，不使用 try-with-resources
-    static <T> CompletableFuture<T> callAsync(
+    public static <T> CompletableFuture<T> callAsync(
             RpcHookChain hookChain,
             RpcCallContext context,
             Supplier<CompletableFuture<T>> remoteCall) {
-        long startNanos = System.nanoTime();
-        RpcAsyncHookInvocation invocation = hookChain.openAsync(context);
-        CompletableFuture<T> future;
-        try {
-            invocation.before();
-            future = remoteCall.get();
-        } catch (RuntimeException error) {
-            invocation.completeFailure(
-                    RpcCallResult.failure(Duration.ofNanos(System.nanoTime() - startNanos), error),
-                    error);
-            throw error;
-        }
-        try {
-            return future.whenComplete(
-                    (value, error) -> {
-                        Duration duration = Duration.ofNanos(System.nanoTime() - startNanos);
-                        if (error == null) {
-                            invocation.completeSuccess(RpcCallResult.success(duration));
-                        } else {
-                            invocation.completeFailure(
-                                    RpcCallResult.failure(duration, error), error);
-                        }
-                    });
-        } catch (RuntimeException registrationFailure) {
-            // 回调未注册成功：以实际异常结束生命周期，避免泄漏
-            invocation.completeFailure(
-                    RpcCallResult.failure(
-                            Duration.ofNanos(System.nanoTime() - startNanos), registrationFailure),
-                    registrationFailure);
-            throw registrationFailure;
-        }
+%s
     }
 
-    public static List<String> run() {
-        List<String> events = new ArrayList<>();
-        RpcHook hook =
-                new RpcHook() {
-                    @Override
-                    public void before(RpcCallContext context) {
-                        events.add("before");
-                    }
-
-                    @Override
-                    public void after(RpcCallContext context, RpcCallResult result) {
-                        events.add("after");
-                    }
-
-                    @Override
-                    public void onError(RpcCallContext context, RpcCallResult result) {
-                        events.add("onError");
-                    }
-
-                    @Override
-                    public void cleanup(RpcCallContext context) {
-                        events.add("cleanup");
-                    }
-                };
-        RpcHookChain chain = new RpcHookChain(List.of(hook));
-        RpcCallContext context =
-                RpcCallContext.create(RpcCallMetadata.builder().service("s").method("m").build());
-
-        callSync(chain, context, () -> "ok");
-        events.add("|");
-        IllegalStateException boom = new IllegalStateException("boom");
-        try {
-            callSync(chain, context, () -> { throw boom; });
-        } catch (IllegalStateException e) {
-            events.add(e == boom ? "rethrown" : "other");
-        }
-        events.add("|");
-        CompletableFuture<String> pending = new CompletableFuture<>();
-        CompletableFuture<String> result = callAsync(chain, context, () -> pending);
-        events.add("returned");
-        pending.complete("ok");
-        result.join();
-        events.add("|");
-        CompletableFuture<String> failing = new CompletableFuture<>();
-        CompletableFuture<String> failed = callAsync(chain, context, () -> failing);
-        failing.completeExceptionally(boom);
-        events.add(failed.isCompletedExceptionally() ? "asyncFailed" : "asyncNotFailed");
-        return events;
-    }
 }
-""";
-
-        Path output = Files.createTempDirectory("rpc-migration-");
+"""
+                        .formatted(
+                                readmeExample(markdown, "sync"), readmeExample(markdown, "async"));
         Result strict = compile("example.MigrationExamples", source, List.of("-Werror"), output);
         assertTrue(strict.success(), strict.diagnostics());
-
-        try (URLClassLoader loader =
+        assertEquals(0, strict.removalWarnings(), strict.diagnostics());
+        exampleLoader =
                 new URLClassLoader(
-                        new URL[] {output.toUri().toURL()}, getClass().getClassLoader())) {
-            @SuppressWarnings("unchecked")
-            List<String> events =
-                    (List<String>)
-                            Class.forName("example.MigrationExamples", true, loader)
-                                    .getMethod("run")
-                                    .invoke(null);
+                        new URL[] {output.toUri().toURL()},
+                        LegacyEntryRemovalNoticeTest.class.getClassLoader());
+        examples = Class.forName("example.MigrationExamples", true, exampleLoader);
+    }
 
-            assertEquals(
-                    List.of(
-                            "before",
-                            "after",
-                            "cleanup",
-                            "|",
-                            "before",
-                            "onError",
-                            "cleanup",
-                            "rethrown",
-                            "|",
-                            "before",
-                            "returned",
-                            "after",
-                            "cleanup",
-                            "|",
-                            "before",
-                            "onError",
-                            "cleanup",
-                            "asyncFailed"),
-                    events);
-        }
+    @AfterAll
+    static void closeExamples() throws IOException {
+        if (exampleLoader != null) exampleLoader.close();
+    }
+
+    private static String readmeExample(String readme, String name) {
+        String marker = "<!-- rpc-migration-" + name + " -->";
+        int offset = readme.indexOf(marker);
+        assertTrue(offset >= 0, "README 缺少迁移示例标识：" + marker);
+        assertEquals(offset, readme.lastIndexOf(marker), "README 迁移示例标识必须唯一：" + marker);
+        Matcher fence =
+                Pattern.compile("\\A\\s*```java\\R(.*?)\\R```(?=\\R|\\z)", Pattern.DOTALL)
+                        .matcher(readme.substring(offset + marker.length()));
+        assertTrue(fence.find(), "README 标识后必须紧跟完整 Java fenced code：" + marker);
+        assertFalse(fence.group(1).isBlank(), "README 迁移示例不能为空：" + marker);
+        return fence.group(1);
     }
 
     private static String bridgeSource(String name, String annotations) {
@@ -347,8 +426,8 @@ final class %s implements RpcTracerBridge {
         return compile(className, source, options, Files.createTempDirectory("rpc-removal-"));
     }
 
-    private Result compile(String className, String source, List<String> options, Path output)
-            throws Exception {
+    private static Result compile(
+            String className, String source, List<String> options, Path output) throws Exception {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "tests must run on a JDK");
         List<String> args = new ArrayList<>(options);

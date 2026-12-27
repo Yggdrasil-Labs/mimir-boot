@@ -30,6 +30,11 @@ flowchart TD
 
 新 Java Starter 须在自己的 POM 设置 `pmd.failOnViolation=true`、`cpd.failOnViolation=true`、`pmd.skipPmdError=false`，不能只放在聚合 POM。以 test 范围声明 BOM 托管的 `archunit`，并添加依赖方向与包循环测试：使用 `MimirArchClasses.importDirectory(Path.of("target/classes"))` 只导入本模块生产类，允许关系以[模块边界](../design-docs/arch-module-dependencies.md)为准。starter-test 的 ArchUnit 为 optional，不会自动传递给新模块。
 
+新 Starter 分包须遵守以下约束：
+
+- 避免将顶层 `*AutoConfiguration` 与被下层组件引用的 `*Properties` 混放同一 `config` 包，防止形成 `config ↔ feature` 包循环（参见 [TD-051](../active/tech-debt-tracker.md#td-051-既有公开类型包循环)）。推荐将 `*Properties` 独立至 `properties` 包（`config` 只放装配入口），或按子能力域分包（package-by-feature）使装配与实现留在同包内。
+- 禁止与已有发布模块共用 Java 包名（Split Package），并避免与模块根包同名的叠词子包（例如 `tracing.tracing`）。
+
 `<name>` 是创建模块时替换的名称占位符，不是可直接执行的命令。
 
 | 能力类型 | 注册点 | 验证重点 |

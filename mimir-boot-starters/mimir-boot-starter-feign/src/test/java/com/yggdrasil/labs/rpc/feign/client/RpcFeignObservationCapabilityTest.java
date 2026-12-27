@@ -146,6 +146,136 @@ class RpcFeignObservationCapabilityTest {
         assertThat(tracingStarts).hasValue(1);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void syncBranchesCompleteObservationOnIoExceptionAndSuccess(boolean metricsOnly)
+            throws IOException {
+        AtomicInteger tracingStarts = new AtomicInteger();
+        AtomicInteger tracingErrors = new AtomicInteger();
+        AtomicInteger tracingStops = new AtomicInteger();
+        AtomicInteger sends = new AtomicInteger();
+        ObservationRegistry registry = ObservationRegistry.create();
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        registry.observationConfig()
+                .observationHandler(
+                        new ObservationHandler.AllMatchingCompositeObservationHandler(
+                                new DefaultTracingObservationHandler(Tracer.NOOP) {
+                                    @Override
+                                    public void onStart(Observation.Context context) {
+                                        tracingStarts.incrementAndGet();
+                                        if (context instanceof FeignContext feignContext
+                                                && feignContext.getCarrier() != null) {
+                                            feignContext
+                                                    .getCarrier()
+                                                    .header("X-Native-Trace", "present");
+                                        }
+                                        super.onStart(context);
+                                    }
+
+                                    @Override
+                                    public void onError(Observation.Context context) {
+                                        tracingErrors.incrementAndGet();
+                                        super.onError(context);
+                                    }
+
+                                    @Override
+                                    public void onStop(Observation.Context context) {
+                                        tracingStops.incrementAndGet();
+                                        super.onStop(context);
+                                    }
+                                },
+                                new TracingAwareMeterObservationHandler<>(
+                                        new DefaultMeterObservationHandler(meters), Tracer.NOOP)));
+        IOException primary = new IOException("io failure");
+        java.util.List<java.util.Collection<String>> seenHeaders = new java.util.ArrayList<>();
+        Client transport =
+                (request, options) -> {
+                    seenHeaders.add(request.headers().get("X-Native-Trace"));
+                    if (sends.incrementAndGet() == 1) {
+                        throw primary;
+                    }
+                    return Response.builder()
+                            .request(request)
+                            .status(204)
+                            .headers(Map.of())
+                            .build();
+                };
+        Client client =
+                new RpcFeignObservationCapability(registry, convention(), () -> metricsOnly)
+                        .enrich(transport);
+
+        assertThatThrownBy(() -> client.execute(mutableRequest(), new Request.Options()))
+                .isSameAs(primary);
+        assertThat(client.execute(mutableRequest(), new Request.Options()).status()).isEqualTo(204);
+
+        assertThat(sends).hasValue(2);
+        assertThat(meters.get("custom.feign").tag("outcome", "failure").timer().count())
+                .isEqualTo(1);
+        assertThat(meters.get("custom.feign").tag("outcome", "204").timer().count()).isEqualTo(1);
+        if (metricsOnly) {
+            assertThat(tracingStarts).hasValue(0);
+            assertThat(tracingErrors).hasValue(0);
+            assertThat(tracingStops).hasValue(0);
+            assertThat(seenHeaders).containsExactly(null, null);
+        } else {
+            assertThat(tracingStarts).hasValue(2);
+            assertThat(tracingErrors).hasValue(1);
+            assertThat(tracingStops).hasValue(2);
+            assertThat(seenHeaders)
+                    .allSatisfy(values -> assertThat(values).containsExactly("present"));
+        }
+        assertThat(registry.getCurrentObservation()).isNull();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void syncBranchesDoNotMaskTransportIoExceptionWhenObservationHandlersFail(boolean metricsOnly) {
+        AtomicInteger handlerStops = new AtomicInteger();
+        ObservationRegistry registry = ObservationRegistry.create();
+        registry.observationConfig()
+                .observationHandler(
+                        new ObservationHandler<Observation.Context>() {
+                            @Override
+                            public boolean supportsContext(Observation.Context context) {
+                                return true;
+                            }
+
+                            @Override
+                            public void onError(Observation.Context context) {
+                                throw new IllegalStateException("onError boom");
+                            }
+
+                            @Override
+                            public void onStop(Observation.Context context) {
+                                handlerStops.incrementAndGet();
+                                throw new IllegalStateException("onStop boom");
+                            }
+                        });
+        IOException primary = new IOException("io failure");
+        Client transport =
+                (request, options) -> {
+                    throw primary;
+                };
+        Client client =
+                new RpcFeignObservationCapability(registry, convention(), () -> metricsOnly)
+                        .enrich(transport);
+
+        assertThatThrownBy(() -> client.execute(mutableRequest(), new Request.Options()))
+                .isSameAs(primary);
+        assertThat(handlerStops).hasValue(1);
+        assertThat(registry.getCurrentObservation()).isNull();
+    }
+
+    private static Request mutableRequest() {
+        return Request.create(
+                Request.HttpMethod.GET,
+                "http://example.test",
+                new java.util.LinkedHashMap<>(),
+                null,
+                null,
+                null);
+    }
+
     private static FeignObservationConvention convention() {
         return new FeignObservationConvention() {
             @Override

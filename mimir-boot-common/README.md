@@ -99,7 +99,7 @@ return R.fail("20001", "用户不存在");
 
 `R<T>` 和 `PageResult<T>` 的类型参数都必须实现 `Serializable`；下方示例中的 `User` 需满足该类型约束。
 
-**JSON 中的 `fail` 字段**：Common 单独使用或手工创建的 `ObjectMapper` 序列化 `R` 时同时输出 `success` 与 `fail`，Common 不改变这一行为。v2.4.0 规划由 Web Starter 让受管 mapper 默认只输出 `success`（前提为 Servlet 应用且 `mimir.boot.web.enabled=true`，提供 `mimir.boot.web.json.include-legacy-fail=true` 过渡开关，业务自定义 `R` MixIn 优先；非 Servlet 应用或关闭 Web 时共享 mapper 仍输出 `fail`）。该能力尚待 Web Starter 实施，以 [Web Starter README](../mimir-boot-starters/mimir-boot-starter-web/README.md) 的实际说明为准。
+使用默认的 Jackson `ObjectMapper` 序列化 `R` 时，JSON 同时包含 `success` 和 `fail`。受管 `ObjectMapper` 的输出规则、兼容开关和业务 MixIn 优先级见 [Web Starter 的 JSON 迁移说明](../mimir-boot-starters/mimir-boot-starter-web/README.md#日期参数与-json-迁移)。
 
 ### 3. 分页
 
@@ -189,7 +189,7 @@ PageResponse<UserVO> mapped = ColaPageConverters.toCola(userPage, UserVO::from);
 - 先校验后映射：source/mapper 为 null，或 `totalCount` 为 null/负数、`pageIndex`/`pageSize` 为 null/小于 1、任一值超过 `Integer.MAX_VALUE` 时抛 `IllegalArgumentException`，映射函数调用 0 次，不返回 COLA 失败响应。
 - 结果 `success=true`，`errCode`/`errMessage` 为 null；总数、页码、页大小按原值保留，页码超过总页数也允许；总页数由 COLA 计算，源对象的派生字段不复制。
 - 映射的 null/顺序/异常语义与 `map` 相同；源数据为 null 时 COLA 读取为空列表。
-- 不使用 `ColaPageConverters` 的代码无需 COLA，`R`、`PageResult`、异常与批量模型都不暴露 COLA 类型。Common 不感知 MyBatis 的 `IPage`；`IPage` 到 COLA 的转换由 MyBatis Starter 负责（v2.4.0 规划，待实施）。
+- 不使用 `ColaPageConverters` 的代码无需 COLA，`R`、`PageResult`、异常与批量模型都不暴露 COLA 类型。Common 不感知 MyBatis 的 `IPage`；`IPage` 到 COLA 的转换请使用 MyBatis Starter 的 `IPageColaConverters`（详见 [MyBatis Starter - 转换为 COLA 分页](../mimir-boot-starters/mimir-boot-starter-mybatis/README.md#转换为-cola-分页)）。
 
 ### 3.1 批量结果（v2.4.0）
 
@@ -227,6 +227,20 @@ return R.success(BatchResult.of(items)); // 请求已处理完，逐项状态决
 ### 6. 注解
 
 - **Loggable** - 兼容性日志元数据注解；当前无内置运行时消费者，v2.2.1 起弃用并计划于 3.0 移除。
+
+### 7. 受管 MDC 作用域（`MdcScope`，optional `slf4j-api`）
+
+Common 以 `<optional>true</optional>` 方式依赖 `org.slf4j:slf4j-api`，只声明 Common 不会传递 SLF4J；未引入 SLF4J 的纯模型消费方不受影响。
+
+`com.yggdrasil.labs.common.util.MdcScope` 提供基于 `AutoCloseable` 的幂等 MDC 作用域，推荐配合 `try-with-resources` 使用，替代手写 `previous = MDC.get(...)` + `try/finally`：
+
+```java
+try (MdcScope scope = MdcScope.put("traceId", traceId, "requestId", requestId)) {
+    // 执行逻辑；正常返回或抛异常时均按逆序幂等恢复进入前的键值
+}
+```
+
+可用工厂：`put(key, value)`、`put(key1, value1, key2, value2)`、`remove(key)`、`capture(keys...)`、`noop()`。仓库 PMD 规则 `AvoidDirectMdcMutation` 会在主源码中拦截未经豁免的直接 `MDC` 写调用。
 
 ### 7. DTO/VO 基础模型（COLA 4.0 架构）
 

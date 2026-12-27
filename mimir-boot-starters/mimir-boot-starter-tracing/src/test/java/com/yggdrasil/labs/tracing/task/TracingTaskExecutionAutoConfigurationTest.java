@@ -12,12 +12,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.task.ThreadPoolTaskExecutorBuilder;
 import org.springframework.boot.task.ThreadPoolTaskExecutorCustomizer;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -47,19 +49,22 @@ class TracingTaskExecutionAutoConfigurationTest {
                     TraceState.getDefault());
     private static final List<Seen> EVENTS = new CopyOnWriteArrayList<>();
 
-    private final ApplicationContextRunner runner =
+    private final ApplicationContextRunner tracingRunner =
             new ApplicationContextRunner()
                     .withConfiguration(
                             AutoConfigurations.of(
                                     com.yggdrasil.labs.tracing.config
                                             .TracingTaskBeansAutoConfiguration.class,
                                     TracingTaskExecutionAutoConfiguration.class,
-                                    MdcTaskExecutionAutoConfiguration.class,
                                     TaskExecutionAutoConfiguration.class))
                     .withUserConfiguration(TaskBeans.class)
                     .withPropertyValues(
                             "mimir.boot.tracing.enabled=true",
                             "spring.task.execution.pool.core-size=1");
+
+    private final ApplicationContextRunner runner =
+            tracingRunner.withConfiguration(
+                    AutoConfigurations.of(MdcTaskExecutionAutoConfiguration.class));
 
     @AfterEach
     void reset() {
@@ -101,6 +106,106 @@ class TracingTaskExecutionAutoConfigurationTest {
                             } finally {
                                 custom.shutdown();
                             }
+                        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "MISSING,false",
+        "true,true",
+        "on,true",
+        "yes,true",
+        "1,true",
+        "false,false",
+        "off,false",
+        "no,false",
+        "0,false"
+    })
+    void mdc_boolean_aliases_control_business_context_with_tracing(
+            String rawValue, boolean enabled) {
+        var switchRunner = runner;
+        if (!"MISSING".equals(rawValue)) {
+            switchRunner =
+                    switchRunner.withPropertyValues("mimir.boot.log.mdc.enabled=" + rawValue);
+        }
+        switchRunner.run(
+                context -> {
+                    assertThat(context).hasNotFailed();
+                    submitAndCheck(executor(context), true, enabled ? "submitter" : null);
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void invalid_mdc_boolean_fails_with_log_regardless_of_tracing(boolean tracingEnabled) {
+        runner.withPropertyValues(
+                        "mimir.boot.log.mdc.enabled=invalid",
+                        "mimir.boot.tracing.enabled=" + tracingEnabled)
+                .run(
+                        context -> {
+                            assertThat(context).hasFailed();
+                            assertThat(context.getStartupFailure())
+                                    .hasStackTraceContaining("mimir.boot.log.mdc.enabled")
+                                    .hasRootCauseInstanceOf(IllegalArgumentException.class);
+                        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "invalid"})
+    void tracing_without_log_does_not_parse_or_propagate_its_mdc_switch(String rawValue) {
+        tracingRunner
+                .withClassLoader(new FilteredClassLoader("com.yggdrasil.labs.log"))
+                .withPropertyValues("mimir.boot.log.mdc.enabled=" + rawValue)
+                .run(
+                        context -> {
+                            assertThat(context).hasNotFailed();
+                            assertThat(context).doesNotHaveBean("mimirTaskContextPropagation");
+                            submitAndCheck(executor(context), true, null);
+                        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "MISSING,false",
+        "true,true",
+        "on,true",
+        "yes,true",
+        "1,true",
+        "false,false",
+        "off,false",
+        "no,false",
+        "0,false"
+    })
+    void older_log_without_shared_boolean_entry_keeps_existing_tracing_behavior(
+            String rawValue, boolean enabled) {
+        var legacyRunner =
+                tracingRunner.withClassLoader(
+                        new FilteredClassLoader(
+                                "com.yggdrasil.labs.log.config.MdcPropagationCondition"));
+        if (!"MISSING".equals(rawValue)) {
+            legacyRunner =
+                    legacyRunner.withPropertyValues("mimir.boot.log.mdc.enabled=" + rawValue);
+        }
+        legacyRunner.run(
+                context -> {
+                    assertThat(context).hasNotFailed();
+                    submitAndCheck(executor(context), true, enabled ? "submitter" : null);
+                });
+    }
+
+    @Test
+    void older_log_keeps_existing_invalid_boolean_failure() {
+        tracingRunner
+                .withClassLoader(
+                        new FilteredClassLoader(
+                                "com.yggdrasil.labs.log.config.MdcPropagationCondition"))
+                .withPropertyValues("mimir.boot.log.mdc.enabled=invalid")
+                .run(
+                        context -> {
+                            assertThat(context).hasFailed();
+                            assertThat(context.getStartupFailure())
+                                    .hasStackTraceContaining("invalid")
+                                    .hasRootCauseInstanceOf(IllegalArgumentException.class);
                         });
     }
 
@@ -350,8 +455,8 @@ class TracingTaskExecutionAutoConfigurationTest {
     @Configuration(proxyBeanMethods = false)
     static class TaskBeans {
         @Bean
-        com.yggdrasil.labs.tracing.tracing.TracingPipeline pipeline() {
-            return new com.yggdrasil.labs.tracing.tracing.TracingPipeline(
+        com.yggdrasil.labs.tracing.core.TracingPipeline pipeline() {
+            return new com.yggdrasil.labs.tracing.core.TracingPipeline(
                     io.opentelemetry.api.OpenTelemetry.noop().getTracer("task-test"),
                     ObservationRegistry.create());
         }
@@ -449,5 +554,138 @@ class TracingTaskExecutionAutoConfigurationTest {
         ThreadPoolTaskExecutorCustomizer composed(TracingTasks tasks) {
             return executor -> executor.setTaskDecorator(tasks.compose(recording()));
         }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "false,false",
+        "false,true",
+        "true,false",
+        "true,true"
+    })
+    void legacy_mdc_decorator_stays_outer_without_overwriting_tracing_identity(
+            boolean fullMdcEnabled, boolean withBusiness) {
+        var decoratorRunner =
+                runner.withPropertyValues("mimir.boot.log.mdc.enabled=" + fullMdcEnabled)
+                        .withBean(
+                                "legacyMdcDecorator",
+                                TaskDecorator.class,
+                                () ->
+                                        withBusiness
+                                                ? com.yggdrasil.labs.log.task.MdcTasks.compose(
+                                                        recording())
+                                                : new com.yggdrasil.labs.log.task
+                                                        .MdcTaskDecorator());
+        decoratorRunner.run(
+                context -> {
+                    ThreadPoolTaskExecutor executor = executor(context);
+                    // 场景 1：有效 Span + 缺失 traceId/spanId
+                    try (Scope ignored = Span.wrap(PARENT).makeCurrent()) {
+                        MDC.put("requestId", "req-missing");
+                        MDC.put("tenantId", "tenant-a");
+                        Seen body =
+                                executor.submit(
+                                                () -> {
+                                                    Seen captured = Seen.capture("body");
+                                                    EVENTS.add(captured);
+                                                    return captured;
+                                                })
+                                        .get(5, TimeUnit.SECONDS);
+                        assertLegacyRun(executor, body, withBusiness, "req-missing", "tenant-a");
+                    } finally {
+                        MDC.clear();
+                    }
+                    EVENTS.clear();
+
+                    // 场景 2：有效 Span + 过期 traceId/spanId，且任务抛出异常
+                    try (Scope ignored = Span.wrap(PARENT).makeCurrent()) {
+                        MDC.put("traceId", "stale-trace");
+                        MDC.put("spanId", "stale-span");
+                        MDC.put("requestId", "req-stale");
+                        MDC.put("tenantId", "tenant-b");
+                        org.assertj.core.api.Assertions.assertThatThrownBy(
+                                        () ->
+                                                executor.submit(
+                                                                () -> {
+                                                                    EVENTS.add(
+                                                                            Seen.capture("body"));
+                                                                    throw new IllegalStateException(
+                                                                            "task boom");
+                                                                })
+                                                        .get(5, TimeUnit.SECONDS))
+                                .hasCauseInstanceOf(IllegalStateException.class);
+                        Seen body =
+                                EVENTS.stream()
+                                        .filter(event -> "body".equals(event.phase()))
+                                        .findFirst()
+                                        .orElseThrow();
+                        assertLegacyRun(executor, body, withBusiness, "req-stale", "tenant-b");
+                    } finally {
+                        MDC.clear();
+                    }
+                    EVENTS.clear();
+
+                    // 场景 3：无有效 Span + 残留过期 traceId/spanId，任务内不得被旧 MDC 污染
+                    MDC.put("traceId", "stale-trace");
+                    MDC.put("spanId", "stale-span");
+                    MDC.put("requestId", "req-no-span");
+                    MDC.put("tenantId", "tenant-c");
+                    Seen noSpanBody =
+                            executor.submit(
+                                            () -> {
+                                                Seen captured = Seen.capture("body");
+                                                EVENTS.add(captured);
+                                                return captured;
+                                            })
+                                    .get(5, TimeUnit.SECONDS);
+                    assertThat(noSpanBody.context().isValid()).isFalse();
+                    assertThat(noSpanBody.traceId()).isNull();
+                    assertThat(noSpanBody.spanId()).isNull();
+                    assertThat(noSpanBody.requestId()).isEqualTo("req-no-span");
+                    assertThat(noSpanBody.tenant()).isEqualTo("tenant-c");
+                    assertWorkerRestored(executor);
+                });
+    }
+
+    private static void assertLegacyRun(
+            ThreadPoolTaskExecutor executor,
+            Seen body,
+            boolean withBusiness,
+            String requestId,
+            String tenant)
+            throws Exception {
+        assertThat(body.context()).isEqualTo(PARENT);
+        assertThat(body.traceId()).isEqualTo(PARENT.getTraceId());
+        assertThat(body.spanId()).isEqualTo(PARENT.getSpanId());
+        assertThat(body.requestId()).isEqualTo(requestId);
+        assertThat(body.tenant()).isEqualTo(tenant);
+        List<Seen> recordedEvents = List.copyOf(EVENTS);
+        if (withBusiness) {
+            assertThat(recordedEvents)
+                    .extracting(Seen::phase)
+                    .containsExactly("before", "body", "after");
+            assertThat(recordedEvents)
+                    .allSatisfy(
+                            seen -> {
+                                assertThat(seen.traceId()).isEqualTo(PARENT.getTraceId());
+                                assertThat(seen.spanId()).isEqualTo(PARENT.getSpanId());
+                                assertThat(seen.requestId()).isEqualTo(requestId);
+                                assertThat(seen.tenant()).isEqualTo(tenant);
+                            });
+        } else {
+            assertThat(recordedEvents).extracting(Seen::phase).containsExactly("body");
+        }
+        assertWorkerRestored(executor);
+    }
+
+    private static void assertWorkerRestored(ThreadPoolTaskExecutor executor) throws Exception {
+        FutureTask<Seen> barrier = new FutureTask<>(() -> Seen.capture("restored"));
+        executor.getThreadPoolExecutor().getQueue().put(barrier);
+        Seen restored = barrier.get(5, TimeUnit.SECONDS);
+        assertThat(restored.context().isValid()).isFalse();
+        assertThat(restored.traceId()).isNull();
+        assertThat(restored.spanId()).isNull();
+        assertThat(restored.requestId()).isNull();
+        assertThat(restored.tenant()).isNull();
     }
 }

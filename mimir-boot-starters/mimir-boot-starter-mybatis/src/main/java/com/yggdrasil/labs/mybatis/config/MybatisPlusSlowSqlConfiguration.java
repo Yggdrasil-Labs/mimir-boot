@@ -5,7 +5,6 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -20,11 +19,7 @@ public class MybatisPlusSlowSqlConfiguration {
     /** 创建使用安全 SQL 模板和配置阈值的慢查询拦截器。 */
     @Bean
     @ConditionalOnMissingBean(SlowSqlInterceptor.class)
-    @ConditionalOnProperty(
-            prefix = "mimir.boot.mybatis.slow-sql",
-            name = "enabled",
-            havingValue = "true",
-            matchIfMissing = true)
+    @ConditionalOnBooleanProperty("mimir.boot.mybatis.slow-sql.enabled")
     public SlowSqlInterceptor slowSqlInterceptor(SlowSqlProperties properties) {
         return new SlowSqlInterceptor(properties.getThresholdMs());
     }

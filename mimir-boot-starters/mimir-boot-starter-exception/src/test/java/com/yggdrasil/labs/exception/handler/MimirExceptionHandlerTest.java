@@ -55,8 +55,10 @@ import com.yggdrasil.labs.common.exception.*;
 import com.yggdrasil.labs.common.response.R;
 import com.yggdrasil.labs.test.base.BaseUnitTest;
 import com.yggdrasil.labs.test.util.AssertUtils;
+import com.yggdrasil.labs.test.util.LogTestUtils;
 import com.yggdrasil.labs.test.util.TestUtils;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -232,27 +234,32 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
                 .thenReturn(List.of(new FieldError("test", maliciousField, maliciousMessage)));
         MethodArgumentNotValidException exception =
                 new MethodArgumentNotValidException(mock(MethodParameter.class), bindingResult);
-        Logger logger = (Logger) LoggerFactory.getLogger(MimirExceptionHandler.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
+        String loggerName = MimirExceptionHandler.class.getName();
+        ListAppender<ILoggingEvent> appender = LogTestUtils.setupLogger(loggerName);
 
         try {
             R<?> response =
                     responseBody(handler.handleMethodArgumentNotValidException(exception, request));
 
             assertEquals(List.of(maliciousField + ": " + maliciousMessage), response.getData());
-            assertTrue(
-                    appender.list.stream()
-                            .map(ILoggingEvent::getFormattedMessage)
-                            .noneMatch(
-                                    message ->
-                                            message.contains(maliciousField)
-                                                    || message.contains(maliciousMessage)));
+            String warning = assertSingleWarning(appender, "参数校验异常");
+            assertTrue(warning.contains("username"));
+            assertFalse(warning.contains(maliciousField));
+            assertFalse(warning.contains(maliciousMessage));
         } finally {
-            logger.detachAppender(appender);
-            appender.stop();
+            LogTestUtils.cleanupLogger(loggerName, appender);
         }
+    }
+
+    private static String assertSingleWarning(
+            ListAppender<ILoggingEvent> appender, String expected) {
+        assertEquals(1, LogTestUtils.getLogSize(appender), "应记录一条" + expected + "日志");
+        LogTestUtils.assertLogLevel(appender, 0, Level.WARN);
+        LogTestUtils.assertLogContains(appender, 0, expected);
+        String message = LogTestUtils.getLogEvent(appender, 0).getFormattedMessage();
+        assertFalse(message.contains("\n"));
+        assertFalse(message.contains("\r"));
+        return message;
     }
 
     @Test
@@ -475,12 +482,15 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
     void testSanitizeForLog() {
         when(request.getRequestURI()).thenReturn("/test/api\n<script>alert('xss')</script>");
         BizException exception = new BizException("20001", "正常消息");
-
-        assertDoesNotThrow(
-                () -> {
-                    Object response = handler.handleBizException(exception, request);
-                    assertNotNull(response);
-                });
+        String loggerName = MimirExceptionHandler.class.getName();
+        ListAppender<ILoggingEvent> appender = LogTestUtils.setupLogger(loggerName);
+        try {
+            R<?> result = responseBody(handler.handleBizException(exception, request));
+            assertEquals("正常消息", result.getMessage());
+            assertTrue(assertSingleWarning(appender, "业务异常").contains("/test/api"));
+        } finally {
+            LogTestUtils.cleanupLogger(loggerName, appender);
+        }
     }
 
     @Test
@@ -492,7 +502,26 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
 
         R<?> r = responseBody(response);
         AssertUtils.assertEquals(ErrorCode.PARAM_MISSING.getCode(), r.getCode());
-        assertNotNull(r.getMessage());
+        assertEquals("缺少必需参数: userName", r.getMessage());
+    }
+
+    @Test
+    void separatesResponseNamesFromLogSanitization() {
+        String name = "X-用户\r\n编号\u2028";
+        String loggerName = MimirExceptionHandler.class.getName();
+        ListAppender<ILoggingEvent> appender = LogTestUtils.setupLogger(loggerName);
+        try {
+            MissingRequestHeaderException missing =
+                    new MissingRequestHeaderException(name, mock(MethodParameter.class));
+            R<?> result =
+                    responseBody(handler.handleMissingRequestHeaderException(missing, request));
+            assertEquals("缺少必需请求头: X-用户编号", result.getMessage());
+            String warning = assertSingleWarning(appender, "缺少请求头异常");
+            assertTrue(warning.contains("header=X-"));
+            assertFalse(warning.contains("用户编号"));
+        } finally {
+            LogTestUtils.cleanupLogger(loggerName, appender);
+        }
     }
 
     @Test
@@ -555,24 +584,21 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
                         new ConstraintViolationException(Collections.emptySet()), request),
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 ErrorCode.SYSTEM_ERROR.getCode());
-        assertResponseStatus(
-                "handleConstraintViolationException",
-                ConstraintViolationException.class,
-                HttpStatus.INTERNAL_SERVER_ERROR);
+        assertNoResponseStatus(
+                "handleConstraintViolationException", ConstraintViolationException.class);
     }
 
     @Test
     void shouldMapMissingRequestHeaderToBadRequest() throws Exception {
-        assertResponseCode(
+        assertResponseEntity(
                 handler.handleMissingRequestHeaderException(
                         new MissingRequestHeaderException(
                                 "X-Request-Id", mock(MethodParameter.class)),
                         request),
+                HttpStatus.BAD_REQUEST,
                 ErrorCode.PARAM_MISSING.getCode());
-        assertResponseStatus(
-                "handleMissingRequestHeaderException",
-                MissingRequestHeaderException.class,
-                HttpStatus.BAD_REQUEST);
+        assertNoResponseStatus(
+                "handleMissingRequestHeaderException", MissingRequestHeaderException.class);
     }
 
     @Test
@@ -592,71 +618,87 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
             R<?> body = (R<?>) ((ResponseEntity<?>) response).getBody();
             assertFalse(body.getMessage().contains("secret-value"));
         }
-        assertResponseStatus(
-                "handleServletRequestBindingException",
-                ServletRequestBindingException.class,
-                HttpStatus.BAD_REQUEST);
+        assertNoResponseStatus(
+                "handleServletRequestBindingException", ServletRequestBindingException.class);
     }
 
     @Test
     void shouldMapMissingPathVariableToInternalServerError() throws Exception {
-        assertResponseCode(
+        assertResponseEntity(
                 handler.handleMissingPathVariableException(
                         new MissingPathVariableException("id", mock(MethodParameter.class)),
                         request),
+                HttpStatus.INTERNAL_SERVER_ERROR,
                 ErrorCode.SYSTEM_ERROR.getCode());
-        assertResponseStatus(
-                "handleMissingPathVariableException",
-                MissingPathVariableException.class,
-                HttpStatus.INTERNAL_SERVER_ERROR);
+        assertNoResponseStatus(
+                "handleMissingPathVariableException", MissingPathVariableException.class);
+    }
+
+    @Test
+    void shouldMapMissingPathVariableAfterConversionToBadRequest() {
+        assertResponseEntity(
+                handler.handleMissingPathVariableException(
+                        new MissingPathVariableException("id", mock(MethodParameter.class), true),
+                        request),
+                HttpStatus.BAD_REQUEST,
+                ErrorCode.PARAM_INVALID.getCode());
+
+        ExceptionResponseFactory customFactory = mock(ExceptionResponseFactory.class);
+        when(customFactory.createResponse(anyString(), anyString(), any()))
+                .thenReturn("custom-response");
+        MimirExceptionHandler customHandler = new MimirExceptionHandler(customFactory);
+        assertResponseEntityBody(
+                customHandler.handleMissingPathVariableException(
+                        new MissingPathVariableException("id", mock(MethodParameter.class), true),
+                        request),
+                HttpStatus.BAD_REQUEST);
+        verify(customFactory)
+                .createResponse(eq(ErrorCode.PARAM_INVALID.getCode()), anyString(), isNull());
     }
 
     @Test
     void shouldMapNotAcceptableMediaType() throws Exception {
-        assertResponseCode(
+        assertResponseEntity(
                 handler.handleHttpMediaTypeNotAcceptableException(
                         new HttpMediaTypeNotAcceptableException(Collections.emptyList()), request),
+                HttpStatus.NOT_ACCEPTABLE,
                 ErrorCode.OPERATION_NOT_ALLOWED.getCode());
-        assertResponseStatus(
+        assertNoResponseStatus(
                 "handleHttpMediaTypeNotAcceptableException",
-                HttpMediaTypeNotAcceptableException.class,
-                HttpStatus.NOT_ACCEPTABLE);
+                HttpMediaTypeNotAcceptableException.class);
     }
 
     @Test
     void shouldMapUnsupportedMediaType() throws Exception {
-        assertResponseCode(
+        assertResponseEntity(
                 handler.handleHttpMediaTypeNotSupportedException(
                         new HttpMediaTypeNotSupportedException("unsupported"), request),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                 ErrorCode.OPERATION_NOT_ALLOWED.getCode());
-        assertResponseStatus(
+        assertNoResponseStatus(
                 "handleHttpMediaTypeNotSupportedException",
-                HttpMediaTypeNotSupportedException.class,
-                HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+                HttpMediaTypeNotSupportedException.class);
     }
 
     @Test
     void shouldMapMaxUploadSize() throws Exception {
-        assertResponseCode(
+        assertResponseEntity(
                 handler.handleMaxUploadSizeExceededException(
                         new MaxUploadSizeExceededException(1024), request),
+                HttpStatus.PAYLOAD_TOO_LARGE,
                 ErrorCode.PARAM_INVALID.getCode());
-        assertResponseStatus(
-                "handleMaxUploadSizeExceededException",
-                MaxUploadSizeExceededException.class,
-                HttpStatus.PAYLOAD_TOO_LARGE);
+        assertNoResponseStatus(
+                "handleMaxUploadSizeExceededException", MaxUploadSizeExceededException.class);
     }
 
     @Test
     void shouldMapNoResourceFound() throws Exception {
-        assertResponseCode(
+        assertResponseEntity(
                 handler.handleNoResourceFoundException(
                         new NoResourceFoundException(HttpMethod.GET, "missing.js"), request),
+                HttpStatus.NOT_FOUND,
                 ErrorCode.DATA_NOT_FOUND.getCode());
-        assertResponseStatus(
-                "handleNoResourceFoundException",
-                NoResourceFoundException.class,
-                HttpStatus.NOT_FOUND);
+        assertNoResponseStatus("handleNoResourceFoundException", NoResourceFoundException.class);
     }
 
     @Test
@@ -1000,20 +1042,12 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
                         () -> failing.handleBizException(new BizException("B", "业务"), request)));
     }
 
-    private void assertResponseCode(Object response, String code) {
-        if (response instanceof ResponseEntity<?> entity) {
-            assertResponseCode(entity.getBody(), code);
-            return;
-        }
-        assertInstanceOf(R.class, response);
-        assertEquals(code, ((R<?>) response).getCode());
-    }
-
     private void assertResponseEntity(Object response, HttpStatus status, String code) {
         assertInstanceOf(ResponseEntity.class, response);
         ResponseEntity<?> entity = (ResponseEntity<?>) response;
         assertEquals(status, entity.getStatusCode());
-        assertResponseCode(entity.getBody(), code);
+        R<?> body = assertInstanceOf(R.class, entity.getBody());
+        assertEquals(code, body.getCode());
     }
 
     private void assertResponseEntityBody(Object response, HttpStatus status) {
@@ -1032,8 +1066,7 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
         }
     }
 
-    private void assertResponseStatus(
-            String methodName, Class<? extends Exception> exceptionType, HttpStatus status)
+    private void assertNoResponseStatus(String methodName, Class<? extends Exception> exceptionType)
             throws NoSuchMethodException {
         Method method =
                 MimirExceptionHandler.class.getMethod(

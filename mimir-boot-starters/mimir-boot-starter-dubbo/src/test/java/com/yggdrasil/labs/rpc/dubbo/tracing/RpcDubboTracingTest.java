@@ -93,6 +93,33 @@ class RpcDubboTracingTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"1,true", "yes,true", "0,false"})
+    void tracingSwitchUsesSpringBinderBooleanSemantics(String rawValue, boolean expectedEnabled) {
+        RecordingStrategy strategy = new RecordingStrategy();
+        new ApplicationContextRunner()
+                .withConfiguration(
+                        AutoConfigurations.of(
+                                RpcCoreAutoConfiguration.class,
+                                DubboAutoConfiguration.class,
+                                com.yggdrasil.labs.rpc.dubbo.config
+                                        .DubboTracingRegistryConfiguration.class))
+                .withPropertyValues("mimir.boot.tracing.enabled=" + rawValue)
+                .withBean(RpcTracingStrategy.class, () -> strategy)
+                .run(
+                        context -> {
+                            assertThat(context).hasNotFailed();
+                            assertThat(RpcDubboSupportHolder.current().tracingEnabled())
+                                    .isEqualTo(expectedEnabled);
+                            if (expectedEnabled) {
+                                assertThat(context).hasBean("rpcDubboObservationRegistryBridge");
+                            } else {
+                                assertThat(context)
+                                        .doesNotHaveBean("rpcDubboObservationRegistryBridge");
+                            }
+                        });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
         "false,true,1",
         "true,false,0",
@@ -638,6 +665,91 @@ class RpcDubboTracingTest {
             assertThat(shared.getAttachment("TraceState")).isNull();
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "valid-req,false,valid-req",
+        "valid-req,true,valid-req",
+        "MISSING,false,NONE",
+        "MISSING,true,NONE",
+        "INVALID,false,NONE",
+        "INVALID,true,NONE"
+    })
+    void consumerAsyncCompletionIsolatesStaleCallbackThreadRequestId(
+            String capturedMode, boolean failCall, String expectedMode) throws Exception {
+        String capturedRequestId =
+                "MISSING".equals(capturedMode)
+                        ? null
+                        : "INVALID".equals(capturedMode) ? "bad\nreq" : capturedMode;
+        String expectedRequestId = "NONE".equals(expectedMode) ? null : expectedMode;
+        java.util.List<String> hookSeen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.yggdrasil.labs.rpc.core.hook.RpcHook hook =
+                new com.yggdrasil.labs.rpc.core.hook.RpcHook() {
+                    @Override
+                    public void after(
+                            com.yggdrasil.labs.rpc.core.context.RpcCallContext context,
+                            RpcCallResult result) {
+                        hookSeen.add(String.valueOf(org.slf4j.MDC.get("requestId")));
+                    }
+
+                    @Override
+                    public void onError(
+                            com.yggdrasil.labs.rpc.core.context.RpcCallContext context,
+                            RpcCallResult result) {
+                        hookSeen.add(String.valueOf(org.slf4j.MDC.get("requestId")));
+                    }
+                };
+        RecordingStrategy strategy = new RecordingStrategy();
+        RpcDubboSupportHolder.set(
+                new RpcHookChain(List.of(hook)),
+                new MdcRpcTracerBridge(),
+                new DubboProperties(),
+                strategy);
+        RpcInvocation invocation = invocation();
+        CompletableFuture<AppResponse> future = new CompletableFuture<>();
+        Invoker<?> invoker = invoker(false);
+        when(invoker.invoke(invocation))
+                .thenReturn(AsyncRpcResult.newDefaultAsyncResult(future, invocation));
+
+        org.slf4j.MDC.clear();
+        try {
+            if (capturedRequestId != null) {
+                org.slf4j.MDC.put("requestId", capturedRequestId);
+            }
+            DubboTraceCall call =
+                    DubboTraceCall.start(
+                            RpcDubboSupportHolder.current(), invoker, invocation, false);
+            invocation.put(DubboTraceCall.class, call);
+            new RpcDubboFilter().invoke(invoker, invocation);
+        } finally {
+            org.slf4j.MDC.clear();
+        }
+
+        var callbackPool = Executors.newSingleThreadExecutor();
+        try {
+            callbackPool
+                    .submit(
+                            () -> {
+                                org.slf4j.MDC.put("requestId", "other-request");
+                                try {
+                                    if (failCall) {
+                                        future.completeExceptionally(
+                                                new IllegalStateException("remote boom"));
+                                    } else {
+                                        future.complete(new AppResponse("ok"));
+                                    }
+                                    assertThat(org.slf4j.MDC.get("requestId"))
+                                            .isEqualTo("other-request");
+                                } finally {
+                                    org.slf4j.MDC.clear();
+                                }
+                            })
+                    .get(5, TimeUnit.SECONDS);
+            assertThat(hookSeen).containsExactly(String.valueOf(expectedRequestId));
+        } finally {
+            callbackPool.shutdownNow();
         }
     }
 

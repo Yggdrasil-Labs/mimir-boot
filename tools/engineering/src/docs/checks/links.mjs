@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import { readFile, stat } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
 import path from 'node:path';
 import { addFinding, createCheck } from '../../quality/results.mjs';
 import { isFormatExempt, normalizePath } from '../policy.mjs';
@@ -144,16 +145,20 @@ export async function readDocument(root, relativePath, cache = new Map()) {
     return document;
 }
 
-export async function existingTarget(root, sourcePath, href) {
-    let decoded;
+function safeDecodeURIComponent(value) {
     try {
-        decoded = decodeURIComponent(href.replace(/\\/gu, '/'));
+        return decodeURIComponent(value);
     } catch {
-        decoded = href;
+        return value;
     }
-    const hashIndex = decoded.indexOf('#');
-    const pathname = hashIndex >= 0 ? decoded.slice(0, hashIndex) : decoded;
-    const fragment = hashIndex >= 0 ? decoded.slice(hashIndex + 1) : null;
+}
+
+export async function existingTarget(root, sourcePath, href) {
+    const hashIndex = href.indexOf('#');
+    const rawPathname = (hashIndex >= 0 ? href.slice(0, hashIndex) : href).replace(/\\/gu, '/');
+    const rawFragment = hashIndex >= 0 ? href.slice(hashIndex + 1) : null;
+    const pathname = safeDecodeURIComponent(rawPathname);
+    const fragment = rawFragment === null ? null : safeDecodeURIComponent(rawFragment);
     if (!pathname) {
         return { path: sourcePath, fragment };
     }
@@ -220,7 +225,7 @@ export async function collectDocuments(root, files) {
 }
 
 export async function checkLinks({ root, files, policy = null }) {
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const { documents, cache, errors } = await collectDocuments(root, files);
     const findings = [];
     for (const error of errors) {
@@ -280,7 +285,7 @@ export async function checkLinks({ root, files, policy = null }) {
             status: hasReadError ? 'error' : hasRuleFailure ? 'failed' : 'passed',
             exitCode: hasReadError ? 2 : hasRuleFailure ? 1 : 0,
             reason: hasReadError ? 'Markdown 文件读取失败' : hasRuleFailure ? '内部链接、锚点或标题检查发现问题' : null,
-            durationMs: Date.now() - startedAt,
+            durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
         }),
         findings,
         documents,

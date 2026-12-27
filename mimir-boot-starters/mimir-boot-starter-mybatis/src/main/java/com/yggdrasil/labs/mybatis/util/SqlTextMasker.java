@@ -339,8 +339,8 @@ final class SqlTextMasker {
                 return start + 1;
             }
             if (start + 1 < sql.length()
-                    && ((sql.charAt(start) == ':' && sql.charAt(start + 1) == '=')
-                            || (sql.charAt(start) == '=' && sql.charAt(start + 1) == '>'))) {
+                    && sql.charAt(start) == ':'
+                    && sql.charAt(start + 1) == '=') {
                 return start + 2;
             }
             return start;

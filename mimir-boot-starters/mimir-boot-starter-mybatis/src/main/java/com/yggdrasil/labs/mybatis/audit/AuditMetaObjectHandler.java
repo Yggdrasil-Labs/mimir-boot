@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
+import com.baomidou.mybatisplus.core.metadata.TableInfo;
 
 /**
  * 通用审计字段自动填充处理器。
@@ -35,10 +36,32 @@ public class AuditMetaObjectHandler implements MetaObjectHandler {
 
     @Override
     public void updateFill(MetaObject metaObject) {
+        TableInfo tableInfo = findTableInfo(metaObject);
+        if (tableInfo == null || !tableInfo.isWithUpdateFill()) {
+            return;
+        }
         String auditor = safeAuditor();
         LocalDateTime now = LocalDateTime.now();
-        strictUpdateFill(metaObject, "updateBy", String.class, auditor);
-        strictUpdateFill(metaObject, "updateTime", LocalDateTime.class, now);
+        overwriteUpdateFill(tableInfo, metaObject, "updateBy", String.class, auditor);
+        overwriteUpdateFill(tableInfo, metaObject, "updateTime", LocalDateTime.class, now);
+    }
+
+    private <T> void overwriteUpdateFill(
+            TableInfo tableInfo,
+            MetaObject metaObject,
+            String fieldName,
+            Class<T> fieldType,
+            T fieldValue) {
+        boolean managed =
+                tableInfo.getFieldList().stream()
+                        .anyMatch(
+                                field ->
+                                        field.isWithUpdateFill()
+                                                && fieldName.equals(field.getProperty())
+                                                && fieldType.equals(field.getPropertyType()));
+        if (managed) {
+            setFieldValByName(fieldName, fieldValue, metaObject);
+        }
     }
 
     private String safeAuditor() {

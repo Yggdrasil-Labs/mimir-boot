@@ -145,6 +145,48 @@ class AccessLogFilterServletIntegrationTest {
         }
     }
 
+    @Test
+    void logsFinalStatusOnDeferredResultTimeoutDefaultCustomAndErrorRedispatch() throws Exception {
+        try (ConfigurableApplicationContext context = startServer()) {
+            WebServerApplicationContext webContext = (WebServerApplicationContext) context;
+            int port = webContext.getWebServer().getPort();
+            attachAccessAppender();
+
+            HttpResponse<String> defaultTimeout =
+                    sendAsync(port, "/access-log/timeout-default")
+                            .get(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), defaultTimeout.statusCode());
+            assertAccessLog(
+                    "/access-log/timeout-default",
+                    HttpStatus.SERVICE_UNAVAILABLE.value(),
+                    Level.ERROR,
+                    "TIMEOUT",
+                    "ASYNC_TIMEOUT");
+
+            HttpResponse<String> customTimeout =
+                    sendAsync(port, "/access-log/timeout-custom")
+                            .get(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertEquals(HttpStatus.GATEWAY_TIMEOUT.value(), customTimeout.statusCode());
+            assertAccessLog(
+                    "/access-log/timeout-custom",
+                    HttpStatus.GATEWAY_TIMEOUT.value(),
+                    Level.ERROR,
+                    "TIMEOUT",
+                    "ASYNC_TIMEOUT");
+
+            HttpResponse<String> errorTimeout =
+                    sendAsync(port, "/access-log/timeout-error")
+                            .get(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertEquals(HttpStatus.INTERNAL_SERVER_ERROR.value(), errorTimeout.statusCode());
+            assertAccessLog(
+                    "/access-log/timeout-error",
+                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    Level.ERROR,
+                    "TIMEOUT",
+                    "ASYNC_TIMEOUT");
+        }
+    }
+
     private ConfigurableApplicationContext startServer() {
         return new SpringApplicationBuilder(IntegrationTestApplication.class)
                 .web(WebApplicationType.SERVLET)
@@ -168,6 +210,12 @@ class AccessLogFilterServletIntegrationTest {
     }
 
     private void assertAccessLog(String uri, int status) throws InterruptedException {
+        assertAccessLog(uri, status, Level.INFO, "COMPLETED", "-");
+    }
+
+    private void assertAccessLog(
+            String uri, int status, Level expectedLevel, String outcome, String errorType)
+            throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_TIMEOUT_SECONDS);
         long firstMatchNanos = 0;
         int matchingCount = 0;
@@ -191,16 +239,17 @@ class AccessLogFilterServletIntegrationTest {
         List<ILoggingEvent> stableMatches = matchingAccessLogs(uri);
         assertEquals(1, stableMatches.size(), "每个异步请求只能产生一条终态访问日志");
         ILoggingEvent event = stableMatches.get(0);
-        assertEquals(Level.INFO, event.getLevel());
+        assertEquals(expectedLevel, event.getLevel());
         String message = event.getFormattedMessage();
         assertTrue(message.contains("URI=[" + uri + "]"));
         assertTrue(message.contains("Status=[" + status + "]"));
-        assertTrue(message.contains("Outcome=[COMPLETED]"));
-        assertTrue(message.contains("ErrorType=[-]"));
-        assertStructuredAccessFields(event, uri, status);
+        assertTrue(message.contains("Outcome=[" + outcome + "]"));
+        assertTrue(message.contains("ErrorType=[" + errorType + "]"));
+        assertStructuredAccessFields(event, uri, status, outcome, errorType);
     }
 
-    private static void assertStructuredAccessFields(ILoggingEvent event, String path, int status) {
+    private static void assertStructuredAccessFields(
+            ILoggingEvent event, String path, int status, String outcome, String errorType) {
         assertTrue(event.getKeyValuePairs() != null, "访问事件应携带结构化键值对");
         java.util.Map<String, Object> fields = new java.util.LinkedHashMap<>();
         event.getKeyValuePairs().forEach(pair -> fields.put(pair.key, pair.value));
@@ -210,8 +259,12 @@ class AccessLogFilterServletIntegrationTest {
         assertTrue(fields.get("statusCode") instanceof Integer);
         assertTrue(fields.get("durationMs") instanceof Long);
         assertTrue(fields.get("slow") instanceof Boolean);
-        assertEquals("COMPLETED", fields.get("outcome"));
-        assertFalse(fields.containsKey("errorType"));
+        assertEquals(outcome, fields.get("outcome"));
+        if ("-".equals(errorType)) {
+            assertFalse(fields.containsKey("errorType"));
+        } else {
+            assertEquals(errorType, fields.get("errorType"));
+        }
     }
 
     private void awaitLogPollInterval() throws InterruptedException {
@@ -280,6 +333,25 @@ class AccessLogFilterServletIntegrationTest {
                     new DeferredResult<>(REQUEST_TIMEOUT.toMillis());
             pendingResult.set(result);
             requestReceived.countDown();
+            return result;
+        }
+
+        @GetMapping("/access-log/timeout-default")
+        DeferredResult<ResponseEntity<String>> timeoutDefault() {
+            return new DeferredResult<>(50L);
+        }
+
+        @GetMapping("/access-log/timeout-custom")
+        DeferredResult<ResponseEntity<String>> timeoutCustom() {
+            return new DeferredResult<>(
+                    50L, ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body("timeout"));
+        }
+
+        @GetMapping("/access-log/timeout-error")
+        DeferredResult<ResponseEntity<String>> timeoutError() {
+            DeferredResult<ResponseEntity<String>> result = new DeferredResult<>(50L);
+            result.onTimeout(
+                    () -> result.setErrorResult(new IllegalStateException("timeout error")));
             return result;
         }
 

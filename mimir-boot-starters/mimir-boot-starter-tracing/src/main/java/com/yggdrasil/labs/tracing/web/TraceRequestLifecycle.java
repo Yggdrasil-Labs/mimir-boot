@@ -11,11 +11,11 @@ import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.slf4j.MDC;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
-import com.yggdrasil.labs.tracing.tracing.TraceScope;
+import com.yggdrasil.labs.tracing.core.TraceMdcScope;
+import com.yggdrasil.labs.tracing.core.TraceScope;
 
 import io.micrometer.observation.Observation;
 import io.opentelemetry.api.trace.Span;
@@ -130,17 +130,17 @@ final class TraceRequestLifecycle implements AsyncListener {
         }
     }
 
+    @SuppressWarnings("PMD.UnusedLocalVariable") // 作用域由 try-with-resources 释放。
     void finish(HttpServletRequest request, HttpServletResponse response) {
         Completion completion = prepareCompletion();
         if (completion == null) {
             return;
         }
-        String previousRequestId = MDC.get(REQUEST_ID_KEY);
-        try (TraceScope ignored =
-                completion.traceContext() == null
-                        ? null
-                        : new TraceScope(completion.traceContext())) {
-            MDC.put(REQUEST_ID_KEY, requestId);
+        try (TraceMdcScope requestScope = TraceMdcScope.put(REQUEST_ID_KEY, requestId);
+                TraceScope ignored =
+                        completion.traceContext() == null
+                                ? null
+                                : new TraceScope(completion.traceContext())) {
             var context = completion.observationContext();
             Object failure = request.getAttribute(RequestDispatcher.ERROR_EXCEPTION);
             if (failure instanceof Throwable throwable) {
@@ -149,24 +149,31 @@ final class TraceRequestLifecycle implements AsyncListener {
             context.setResponse(response);
             // ERROR 页的映射不能覆盖业务请求的低基数路由。
             context.setPathPattern(completion.pathPattern());
-            RuntimeException callbackFailure = runCompletionActions(completion.actions());
+            RuntimeException primaryFailure = runCompletionActions(completion.actions());
             Observation observation = completion.observation();
             if (!observation.isNoop()) {
-                recordHttpResult(request, response, completion);
-                if (context.getError() != null) {
-                    observation.error(context.getError());
+                try {
+                    recordHttpResult(request, response, completion);
+                } catch (RuntimeException error) {
+                    primaryFailure = collectFailure(primaryFailure, error);
                 }
-                observation.stop();
+                if (context.getError() != null) {
+                    try {
+                        observation.error(context.getError());
+                    } catch (RuntimeException error) {
+                        primaryFailure = collectFailure(primaryFailure, error);
+                    }
+                }
+                try {
+                    observation.stop();
+                } catch (RuntimeException error) {
+                    primaryFailure = collectFailure(primaryFailure, error);
+                }
             }
-            if (callbackFailure != null) {
-                throw callbackFailure;
+            if (primaryFailure != null) {
+                throw primaryFailure;
             }
         } finally {
-            if (previousRequestId == null) {
-                MDC.remove(REQUEST_ID_KEY);
-            } else {
-                MDC.put(REQUEST_ID_KEY, previousRequestId);
-            }
             request.removeAttribute(ATTRIBUTE);
             request.removeAttribute(
                     ServerHttpObservationFilter.CURRENT_OBSERVATION_CONTEXT_ATTRIBUTE);
@@ -207,14 +214,23 @@ final class TraceRequestLifecycle implements AsyncListener {
             try {
                 action.run();
             } catch (RuntimeException error) {
-                if (callbackFailure == null) {
-                    callbackFailure = error;
-                } else {
-                    callbackFailure.addSuppressed(error);
-                }
+                callbackFailure = collectFailure(callbackFailure, error);
             }
         }
         return callbackFailure;
+    }
+
+    // 按异常对象身份排除自抑制。
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private static RuntimeException collectFailure(
+            RuntimeException primary, RuntimeException additional) {
+        if (primary == null) {
+            return additional;
+        }
+        if (primary != additional) {
+            primary.addSuppressed(additional);
+        }
+        return primary;
     }
 
     private static void recordHttpResult(

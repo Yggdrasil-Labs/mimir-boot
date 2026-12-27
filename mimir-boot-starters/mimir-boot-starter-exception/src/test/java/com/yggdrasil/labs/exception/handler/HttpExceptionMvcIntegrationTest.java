@@ -29,7 +29,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.convert.converter.Converter;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.format.support.DefaultFormattingConversionService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpOutputMessage;
@@ -48,6 +50,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -177,6 +180,74 @@ class HttpExceptionMvcIntegrationTest {
         mvc.perform(get("/required"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_MISSING.getCode()));
+    }
+
+    @Test
+    void usesDeclaredChineseParameterNamesInBindingErrorResponsesWithoutEchoingRejectedValues()
+            throws Exception {
+        MockMvc mvc = mvc(new DefaultExceptionResponseFactory());
+        String rejectedValue = "secret-invalid-value";
+
+        mvc.perform(get("/required-cn"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_MISSING.getCode()))
+                .andExpect(jsonPath("$.message").value("缺少必需参数: 用户编号"));
+        mvc.perform(get("/required-cn").param("用户编号", rejectedValue))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value("参数类型不匹配: 用户编号，期望类型: Long"))
+                .andExpect(content().string(not(containsString(rejectedValue))));
+        mvc.perform(get("/path-type-mismatch-cn/" + rejectedValue))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value("参数类型不匹配: 用户编号，期望类型: Long"))
+                .andExpect(content().string(not(containsString(rejectedValue))));
+    }
+
+    @Test
+    void distinguishesConvertedNullPathVariableFromMissingTemplateVariable() throws Exception {
+        DefaultFormattingConversionService conversionService =
+                new DefaultFormattingConversionService();
+        conversionService.addConverter(new NullablePathTokenConverter());
+
+        MockMvc defaultMvc =
+                MockMvcBuilders.standaloneSetup(new PathVariableController())
+                        .setConversionService(conversionService)
+                        .setControllerAdvice(
+                                new MimirExceptionHandler(new DefaultExceptionResponseFactory()))
+                        .build();
+        defaultMvc
+                .perform(get("/converted/secret-null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value(not(containsString("secret-null"))));
+        defaultMvc
+                .perform(get("/converted-cn/secret-null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAM_INVALID.getCode()))
+                .andExpect(jsonPath("$.message").value("路径变量无效: 用户编号"))
+                .andExpect(jsonPath("$.message").value(not(containsString("secret-null"))));
+        defaultMvc
+                .perform(get("/missing-template"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value(ErrorCode.SYSTEM_ERROR.getCode()));
+
+        MockMvc customMvc =
+                MockMvcBuilders.standaloneSetup(new PathVariableController())
+                        .setConversionService(conversionService)
+                        .setControllerAdvice(
+                                new MimirExceptionHandler(
+                                        (code, message, data) ->
+                                                ResponseEntity.accepted().body(code)))
+                        .build();
+        customMvc
+                .perform(get("/converted/secret-null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(ErrorCode.PARAM_INVALID.getCode()));
+        customMvc
+                .perform(get("/missing-template"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().string(ErrorCode.SYSTEM_ERROR.getCode()));
     }
 
     @Test
@@ -675,6 +746,33 @@ class HttpExceptionMvcIntegrationTest {
         }
     }
 
+    private record PathToken(String value) {}
+
+    private static class NullablePathTokenConverter implements Converter<String, PathToken> {
+        @Override
+        public PathToken convert(String source) {
+            return "secret-null".equals(source) ? null : new PathToken(source);
+        }
+    }
+
+    @RestController
+    private static class PathVariableController {
+        @GetMapping("/converted/{id}")
+        String converted(@PathVariable("id") PathToken id) {
+            return id.value();
+        }
+
+        @GetMapping("/converted-cn/{用户编号}")
+        String convertedWithChineseVariableName(@PathVariable("用户编号") PathToken id) {
+            return id.value();
+        }
+
+        @GetMapping("/missing-template")
+        String missingTemplate(@PathVariable("id") String id) {
+            return id;
+        }
+    }
+
     @RestController
     private static final class ThrowingController {
         @GetMapping("/ok")
@@ -690,6 +788,16 @@ class HttpExceptionMvcIntegrationTest {
         @GetMapping("/required")
         String required(@RequestParam("value") String value) {
             return value;
+        }
+
+        @GetMapping("/required-cn")
+        String requiredChinese(@RequestParam("用户编号") Long userId) {
+            return userId.toString();
+        }
+
+        @GetMapping("/path-type-mismatch-cn/{用户编号}")
+        String pathTypeMismatchChinese(@PathVariable("用户编号") Long userId) {
+            return userId.toString();
         }
 
         @GetMapping("/limited")

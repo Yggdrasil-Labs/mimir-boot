@@ -137,4 +137,28 @@ class FeignAutoConfigurationTest {
         assertThat(autoConfiguration).isNotNull();
         assertThat(autoConfiguration.after()).containsExactly(RpcCoreAutoConfiguration.class);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"1,true", "yes,true", "0,false"})
+    void tracingSwitchUsesSpringBinderBooleanSemantics(String rawValue, boolean expectedEnabled) {
+        runner.withPropertyValues("mimir.boot.tracing.enabled=" + rawValue)
+                .run(
+                        context -> {
+                            assertThat(context).hasNotFailed();
+                            if (expectedEnabled) {
+                                assertThat(context).hasBean("mimirFeignObservationSpecification");
+                                assertThat(context)
+                                        .hasBean("rpcFeignTracingCapabilityPostProcessor");
+                                assertThat(context)
+                                        .hasBean("rpcFeignParentObservationPostProcessor");
+                            } else {
+                                assertThat(context)
+                                        .doesNotHaveBean("mimirFeignObservationSpecification");
+                                assertThat(context)
+                                        .doesNotHaveBean("rpcFeignTracingCapabilityPostProcessor");
+                                assertThat(context)
+                                        .doesNotHaveBean("rpcFeignParentObservationPostProcessor");
+                            }
+                        });
+    }
 }

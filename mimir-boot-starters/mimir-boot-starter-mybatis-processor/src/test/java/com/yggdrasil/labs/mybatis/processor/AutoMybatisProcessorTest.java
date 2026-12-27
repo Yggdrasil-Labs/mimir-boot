@@ -269,10 +269,53 @@ public class UserDO {
         assertThat(allRenamed).generatedSourceFile("demo.entity.service.impl.UserServiceImpl");
     }
 
+    @Test
+    void generatesForLowercaseEntityName() {
+        Compilation compilation = compile(List.of(), entity("userDO", "@AutoMybatis"));
+
+        assertThat(compilation).succeeded();
+        assertGeneratedArtifacts(compilation, "demo.entity", "user", "userDO");
+    }
+
+    @Test
+    void generatesForUppercasePackageSegment() {
+        Compilation compilation =
+                compile(List.of(), entityInPackage("demo.Entity", "UserDO", "@AutoMybatis"));
+
+        assertThat(compilation).succeeded();
+        assertGeneratedArtifacts(compilation, "demo.Entity", "User", "UserDO");
+    }
+
+    private static void assertGeneratedArtifacts(
+            Compilation compilation, String basePackage, String baseName, String entitySimpleName) {
+        String mapperName = baseName + "Mapper";
+        String serviceName = baseName + "Service";
+        String serviceImplName = baseName + "ServiceImpl";
+        assertThat(compilation)
+                .generatedSourceFile(basePackage + ".mapper." + mapperName)
+                .contentsAsUtf8String()
+                .contains("BaseMapper<" + entitySimpleName + ">");
+        assertThat(compilation)
+                .generatedSourceFile(basePackage + ".service." + serviceName)
+                .contentsAsUtf8String()
+                .contains("IService<" + entitySimpleName + ">");
+        assertThat(compilation)
+                .generatedSourceFile(basePackage + ".service.impl." + serviceImplName)
+                .contentsAsUtf8String()
+                .contains("ServiceImpl<" + mapperName + ", " + entitySimpleName + ">");
+    }
+
     private static JavaFileObject entity(String simpleName, String annotation) {
+        return entityInPackage("demo.entity", simpleName, annotation);
+    }
+
+    private static JavaFileObject entityInPackage(
+            String packageName, String simpleName, String annotation) {
         return JavaFileObjects.forSourceString(
-                "demo.entity." + simpleName,
-                "package demo.entity;\n"
+                packageName + "." + simpleName,
+                "package "
+                        + packageName
+                        + ";\n"
                         + "import com.yggdrasil.labs.mybatis.annotation.AutoMybatis;\n"
                         + annotation
                         + "\npublic class "

@@ -33,15 +33,14 @@ updates:
       - dependency-name: "com.alibaba.cloud:spring-cloud-alibaba-dependencies"
         update-types: ["version-update:semver-major"]
       # MyBatis Plus
-      - dependency-name: "com.baomidou:mybatis-plus-boot-starter"
+      - dependency-name: "com.baomidou:mybatis-plus-bom"
         update-types: ["version-update:semver-major"]
-      # 数据库驱动
-      - dependency-name: "com.mysql:mysql-connector-j"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "org.postgresql:postgresql"
+      - dependency-name: "com.baomidou:mybatis-plus-jsqlparser"
         update-types: ["version-update:semver-major"]
       # Redisson
       - dependency-name: "org.redisson:redisson-spring-boot-starter"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.redisson:redisson-spring-data-33"
         update-types: ["version-update:semver-major"]
       # iText PDF
       - dependency-name: "com.itextpdf:itext-core"
@@ -51,11 +50,6 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # 消息队列
       - dependency-name: "org.apache.rocketmq:rocketmq-spring-boot-starter"
-        update-types: ["version-update:semver-major"]
-      # 搜索引擎与 NoSQL
-      - dependency-name: "org.elasticsearch.client:elasticsearch-java"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "org.mongodb:mongodb-driver-sync"
         update-types: ["version-update:semver-major"]
       # Maven 插件
       - dependency-name: "org.apache.maven.plugins:maven-compiler-plugin"
@@ -108,13 +102,7 @@ updates:
           - "org.springframework.kafka:*"
           - "org.apache.rocketmq:*"
         update-types: ["minor", "patch"]
-      # 搜索引擎和NoSQL
-      search-nosql:
-        patterns:
-          - "org.elasticsearch.client:*"
-          - "org.mongodb:*"
-        update-types: ["minor", "patch"]
-      # 定时任务
+      # 定时任务（Elasticsearch 与 MongoDB 驱动族由 Spring Boot BOM 管理）
       scheduling:
         patterns:
           - "com.xuxueli:*"

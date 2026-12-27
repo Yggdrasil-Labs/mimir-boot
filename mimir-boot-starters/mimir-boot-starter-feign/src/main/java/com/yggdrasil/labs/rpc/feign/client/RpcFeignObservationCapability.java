@@ -18,7 +18,8 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 
 /**
- * 替代原生同步观察，补齐 IOException 终态并让角色 Span 仅由 RPC 策略持有；Mimir 尚未接管 AsyncClient，因此异步增强沿用父类原生观察。
+ * 统一托管同步观察生命周期，补齐原生与纯指标两个分支的 {@code IOException} 终态；纯指标分支剥离原生追踪以保证角色 Span 仅由 RPC 策略持有，原生分支保留原注册表。
+ * Mimir 尚未接管 AsyncClient，因此异步增强沿用父类原生观察。
  *
  * <p>排序紧跟 {@link RpcFeignCapability}（{@code HIGHEST_PRECEDENCE}）之后，以便直接识别实际被 Mimir 接管或跳过的 {@link
  * Client}，避免被中间自定义 Capability 或父容器默认 Client 干扰。
@@ -56,14 +57,12 @@ public final class RpcFeignObservationCapability extends MicrometerObservationCa
 
     @Override
     public Client enrich(Client client) {
-        if (!shouldUseMetricsOnly(client)) {
-            return super.enrich(client);
-        }
-        ObservationRegistry metrics = metricsRegistry();
+        ObservationRegistry targetRegistry =
+                shouldUseMetricsOnly(client) ? metricsRegistry() : nativeRegistry();
         return (request, options) -> {
             FeignContext context = new FeignContext(request);
-            // 仅运行指标视图，不打开 Observation.Scope，避免将剥离追踪后的观察压入共享注册表当前作用域。
-            Observation observation = startObservation(context, metrics);
+            // 不打开 Observation.Scope，保留两条同步分支既有作用域行为并统一补齐异常与停止终态。
+            Observation observation = startObservation(context, targetRegistry);
             try {
                 Response response = client.execute(context.getCarrier(), options);
                 context.setResponse(response);
@@ -75,6 +74,10 @@ public final class RpcFeignObservationCapability extends MicrometerObservationCa
                 stopObservation(observation);
             }
         };
+    }
+
+    private ObservationRegistry nativeRegistry() {
+        return registry == null ? ObservationRegistry.NOOP : registry;
     }
 
     private boolean shouldUseMetricsOnly(Client client) {

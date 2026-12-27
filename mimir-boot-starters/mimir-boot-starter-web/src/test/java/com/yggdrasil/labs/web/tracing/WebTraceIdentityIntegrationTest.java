@@ -59,14 +59,16 @@ class WebTraceIdentityIntegrationTest {
 
         ResponseBodyEnhancer denied = new ResponseBodyEnhancer(properties, Optional::empty);
         R<String> deniedBody = R.success("ok");
-        denied.beforeBodyWrite(deniedBody, null, null, null, null, null);
+        R<?> deniedResult = denied.beforeBodyWrite(deniedBody, null, null, null, null, null);
+        assertThat(deniedResult.getTraceId()).isNull();
         assertThat(deniedBody.getTraceId()).isNull();
 
         ResponseBodyEnhancer active =
                 new ResponseBodyEnhancer(properties, () -> Optional.of("0123456789abcdef"));
         R<String> activeBody = R.success("ok");
-        active.beforeBodyWrite(activeBody, null, null, null, null, null);
-        assertThat(activeBody.getTraceId()).isEqualTo("0123456789abcdef");
+        R<?> activeResult = active.beforeBodyWrite(activeBody, null, null, null, null, null);
+        assertThat(activeResult.getTraceId()).isEqualTo("0123456789abcdef");
+        assertThat(activeBody.getTraceId()).isNull();
     }
 
     @Test
@@ -79,7 +81,9 @@ class WebTraceIdentityIntegrationTest {
                             ResponseBodyEnhancer enhancer =
                                     context.getBean(ResponseBodyEnhancer.class);
                             R<String> body = R.success("ok");
-                            enhancer.beforeBodyWrite(body, null, null, null, null, null);
+                            R<?> result =
+                                    enhancer.beforeBodyWrite(body, null, null, null, null, null);
+                            assertThat(result.getTraceId()).isNull();
                             assertThat(body.getTraceId()).isNull();
 
                             TraceInterceptor interceptor = context.getBean(TraceInterceptor.class);

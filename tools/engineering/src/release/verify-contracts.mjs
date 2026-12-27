@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DOMParser } from '@xmldom/xmldom';
+import { parse } from 'acorn';
+import { ancestor, make as makeWalker } from 'acorn-walk';
+import { analyze } from 'eslint-scope';
+import { load as loadYaml } from 'js-yaml';
+import { declaredMavenCoordinates, parsePom, recursiveReactorPoms } from '../quality/verify-build-model.mjs';
 import { assertFixturePublishedArtifact } from './artifact-contract.mjs';
 import { copyThirdPartyMavenCache } from './maven-cache.mjs';
+import { readStarterArtifacts, renderConsumerPom, starterArtifacts } from './fixture-consumer.mjs';
 import { verifyPublic } from './public.mjs';
 import { parsePortalState } from './portal-state.mjs';
 import { runMaven as runSigningMaven } from './signing.mjs';
@@ -301,9 +308,473 @@ async function verifyPublicFixture(directory) {
     }
 }
 
+async function walkFiles(directory, { skipDirectories = new Set() } = {}) {
+    const results = [];
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            if (skipDirectories.has(entry.name)) continue;
+            results.push(...await walkFiles(path.join(directory, entry.name), { skipDirectories }));
+        } else if (entry.isFile()) {
+            results.push(path.join(directory, entry.name));
+        }
+    }
+    return results;
+}
+
+async function verifyToolsRetentionScope() {
+    const toolsDir = path.join(root, 'tools');
+    const skip = new Set(['node_modules', 'target', '.maven-node']);
+    const files = await walkFiles(toolsDir, { skipDirectories: skip });
+    const forbiddenDir = /^(?:test|tests|__tests__|spec|specs|fixtures|__fixtures__)$/iu;
+    const forbiddenFile = /(?:\.test|\.spec)\.[^./]+$/iu;
+    const violations = [];
+    for (const file of files) {
+        const relative = path.relative(root, file).replaceAll('\\', '/');
+        const segments = relative.split('/');
+        const baseName = segments.at(-1);
+        const dirSegments = segments.slice(0, -1);
+        if (forbiddenFile.test(baseName) || dirSegments.some((segment) => forbiddenDir.test(segment))) {
+            violations.push(relative);
+        }
+    }
+    assert.equal(
+        violations.length,
+        0,
+        `tools/ 目录禁止保留独立 test/spec 脚本、测试目录或专用 fixture：\n  - ${violations.join('\n  - ')}\n请将功能回归测试放入所属模块 src/test/java，临时验证脚本与 fixture 放入运行时临时目录；准入约束见 tools/engineering/README.md#保留范围。`,
+    );
+}
+
+// acorn-walk 和 eslint-scope 都只默认遍历 import() 的第一个参数。
+const scriptWalker = makeWalker({
+    ImportExpression(node, state, visit) {
+        visit(node.source, state, 'Expression');
+        if (node.options) visit(node.options, state, 'Expression');
+    },
+});
+
+function assignmentResultUsed(parents) {
+    // 逗号、分支和短路表达式的结果可能继续被丢弃，沿父节点找到实际使用位置。
+    for (let index = parents.length - 2; index >= 0; index -= 1) {
+        const parent = parents[index];
+        const child = parents[index + 1];
+        if (parent.type === 'SequenceExpression') {
+            if (parent.expressions.at(-1) !== child) return false;
+        } else if (parent.type === 'ConditionalExpression' && parent.test !== child) continue;
+        else if (parent.type === 'LogicalExpression' && parent.right === child) continue;
+        else if (parent.type === 'UnaryExpression') return parent.operator !== 'void';
+        else if (parent.type === 'ForStatement') return parent.test === child;
+        else return parent.type !== 'ExpressionStatement';
+    }
+    return false;
+}
+
+function unusedFunctions(ast) {
+    const { scopes } = analyze(ast, {
+        ecmaVersion: 2024,
+        sourceType: 'module',
+        childVisitorKeys: { ImportExpression: ['source', 'options'] },
+    });
+    const assignments = new Map();
+    ancestor(ast, {
+        AssignmentExpression(node, _, parents) {
+            if (node.operator === '=' && node.left.type === 'Identifier'
+                && ['FunctionExpression', 'ArrowFunctionExpression'].includes(node.right.type)) {
+                assignments.set(node.left, { node, valueUsed: assignmentResultUsed(parents) });
+            }
+        },
+    }, scriptWalker);
+    // 直接导出没有本地读取节点；单独的 export { local as alias } 由作用域分析识别。
+    const exported = new Set(ast.body.map((node) => node.declaration).filter(Boolean));
+    const unused = [];
+    for (const scope of scopes) {
+        for (const variable of scope.variables) {
+            const definitions = variable.defs.filter(({ type, node }) =>
+                type === 'Variable' || (type === 'FunctionName' && node.type === 'FunctionDeclaration'));
+            if (!definitions.length || definitions.some(({ node, parent }) => exported.has(node) || exported.has(parent))) continue;
+            const functions = [];
+            for (const { type, node } of definitions) {
+                if (type === 'FunctionName') functions.push(node);
+                else if (node.id.type === 'Identifier'
+                    && ['FunctionExpression', 'ArrowFunctionExpression'].includes(node.init?.type)) functions.push(node.init);
+            }
+            const assigned = variable.references.map((ref) => assignments.get(ref.identifier)).filter(Boolean);
+            functions.push(...assigned.map(({ node: assignment }) => assignment.right));
+            if (functions.length === 0) continue;
+            // 只在函数体内自递归，或只给变量重新赋值，都不能证明外部有调用方。
+            const outsideDefinition = (id) => functions.every((fn) => id.start < fn.start || id.start >= fn.end);
+            const used = variable.references.some((ref) => ref.isRead()
+                && outsideDefinition(ref.identifier))
+                // 赋值结果被返回、传参或另存时，函数也有定义之外的使用方。
+                || assigned.some(({ node: assignment, valueUsed }) => valueUsed && outsideDefinition(assignment.left));
+            if (!used) unused.push(definitions[0].name);
+        }
+    }
+    return unused;
+}
+
+async function verifyEngineeringScripts() {
+    const srcDir = path.join(root, 'tools', 'engineering', 'src');
+    const files = (await walkFiles(srcDir)).filter((file) => file.endsWith('.mjs'));
+    const violations = [];
+    const unused = [];
+
+    // 加号两侧任一表达式明确为字符串时属于拼接，仍逐层检查其内部的数值运算。
+    function isString(node) {
+        return (node.type === 'Literal' && typeof node.value === 'string')
+            || node.type === 'TemplateLiteral'
+            || (node.type === 'CallExpression' && node.callee.name === 'String')
+            || (node.type === 'BinaryExpression' && node.operator === '+' && (isString(node.left) || isString(node.right)));
+    }
+
+    for (const file of files) {
+        const relative = path.relative(root, file).replaceAll(/\\/gu, '/');
+        const source = await readFile(file, 'utf8');
+        const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, ranges: true });
+        for (const id of unusedFunctions(ast)) unused.push(`${relative}:${id.loc.start.line}: ${id.name}`);
+        ancestor(ast, {
+            CallExpression(node, _, parents) {
+                const method = node.callee;
+                if (method.type !== 'MemberExpression' || method.object.name !== 'Date'
+                    || (method.computed ? method.property.value : method.property.name) !== 'now') return;
+                for (let index = parents.length - 2; index >= 0; index -= 1) {
+                    const parent = parents[index];
+                    if (parent.type !== 'BinaryExpression') break;
+                    if (parent.operator === '-' || (parent.operator === '+' && !isString(parent))) {
+                        violations.push(`${relative}:${node.loc.start.line}: ${source.slice(parent.start, parent.end)}`);
+                        break;
+                    }
+                }
+            },
+        }, scriptWalker);
+    }
+    assert.equal(unused.length, 0, `工程脚本存在未引用的内部函数：\n  - ${unused.join('\n  - ')}`);
+    assert.equal(
+        violations.length,
+        0,
+        `检测到使用墙钟 Date.now 参与耗时或超时运算：\n  - ${violations.join('\n  - ')}\n请改用 node:perf_hooks 中的 performance.now() 计算 durationMs 或超时截止时间；运行 ID 请复用 src/quality/results.mjs 的 createRunId。`,
+    );
+}
+
+async function verifyStarterInventoryContracts() {
+    const mavenNs = 'http://maven.apache.org/POM/4.0.0';
+    const declared = readStarterArtifacts(root);
+    assert.ok(declared.length > 0, 'mimir-boot-starters/pom.xml 未声明任何 Starter');
+    assert.equal(new Set(declared).size, declared.length, `mimir-boot-starters/pom.xml 存在重复模块：${declared.join(', ')}`);
+    assert.deepEqual(
+        starterArtifacts,
+        declared,
+        'fixture-consumer.mjs 导出的 starterArtifacts 必须与 mimir-boot-starters/pom.xml 的 <modules> 完全一致',
+    );
+
+    const bomPath = path.join(root, 'mimir-boot-bom', 'pom.xml');
+    const bomDoc = new DOMParser({
+        onError: (level, message) => {
+            if (level === 'error' || level === 'fatalError') throw new Error(`解析 ${bomPath} 失败：${message}`);
+        },
+    }).parseFromString(await readFile(bomPath, 'utf8'), 'application/xml');
+    const bomArtifacts = new Set();
+    const management = bomDoc.getElementsByTagNameNS(mavenNs, 'dependencyManagement')[0];
+    assert.ok(management, 'mimir-boot-bom/pom.xml 缺少 <dependencyManagement>');
+    for (const dep of Array.from(management.getElementsByTagNameNS(mavenNs, 'dependency'))) {
+        const groupId = dep.getElementsByTagNameNS(mavenNs, 'groupId')[0]?.textContent?.trim();
+        const artifactId = dep.getElementsByTagNameNS(mavenNs, 'artifactId')[0]?.textContent?.trim();
+        if (groupId === 'io.github.yggdrasil-labs' && artifactId) bomArtifacts.add(artifactId);
+    }
+    const missingInBom = ['mimir-boot-common', ...declared].filter((artifact) => !bomArtifacts.has(artifact));
+    assert.equal(
+        missingInBom.length,
+        0,
+        `以下模块未在 mimir-boot-bom/pom.xml 的 <dependencyManagement> 登记：${missingInBom.join(', ')}。请在 mimir-boot-bom/pom.xml 补齐坐标管理（见 docs/engineering/new-starter.md）。`,
+    );
+
+    for (const artifact of declared) {
+        const moduleDir = path.join(root, 'mimir-boot-starters', artifact);
+        const pomPath = path.join(moduleDir, 'pom.xml');
+        const pomText = await readFile(pomPath, 'utf8');
+        for (const requiredProp of [
+            '<pmd.failOnViolation>true</pmd.failOnViolation>',
+            '<cpd.failOnViolation>true</cpd.failOnViolation>',
+            '<pmd.skipPmdError>false</pmd.skipPmdError>',
+        ]) {
+            assert.ok(
+                pomText.includes(requiredProp),
+                `mimir-boot-starters/${artifact}/pom.xml 缺少严格质量配置 ${requiredProp}（见 docs/engineering/new-starter.md）。`,
+            );
+        }
+        const testSrcDir = path.join(moduleDir, 'src', 'test', 'java');
+        const testFiles = await walkFiles(testSrcDir);
+        assert.ok(
+            testFiles.some((file) => file.endsWith('ArchitectureTest.java')),
+            `mimir-boot-starters/${artifact}/src/test/java 缺少 *ArchitectureTest.java 依赖方向与包循环测试（见 docs/engineering/new-starter.md）。`,
+        );
+    }
+
+    const reorderedPom = renderConsumerPom('2.4.1-SNAPSHOT', '/tmp/repo', ['mimir-boot-starter-test', 'mimir-boot-starter-web']);
+    assert.ok(
+        reorderedPom.includes('<artifactId>mimir-boot-starter-test</artifactId><scope>test</scope>'),
+        'renderConsumerPom 必须按制品身份为 mimir-boot-starter-test 赋予 test scope，不依赖清单末项顺序',
+    );
+    assert.ok(
+        reorderedPom.includes('<artifactId>mimir-boot-starter-web</artifactId></dependency>'),
+        'renderConsumerPom 必须将非测试 Starter 保持为默认 compile scope',
+    );
+}
+
+function parseXmlDocument(xmlText, filePath) {
+    return new DOMParser({
+        onError: (level, message) => {
+            if (level === 'error' || level === 'fatalError') throw new Error(`解析 ${filePath} 失败：${message}`);
+        },
+    }).parseFromString(xmlText, 'application/xml');
+}
+
+function childText(element, tagName, namespace) {
+    for (const child of Array.from(element.childNodes)) {
+        if (child.nodeType === 1 && child.localName === tagName && (!namespace || child.namespaceURI === namespace)) {
+            return (child.textContent || '').trim();
+        }
+    }
+    return '';
+}
+
+function resolveVersionProperty(rawVersion, properties) {
+    const match = rawVersion.match(/^\$\{([^}]+)\}$/u);
+    if (match && properties.has(match[1])) return properties.get(match[1]);
+    return rawVersion;
+}
+
+async function verifyDependabotMavenIgnores(rootPomPath) {
+    const config = loadYaml(await readFile(path.join(root, '.github', 'dependabot.yml'), 'utf8'));
+    const ignores = config.updates
+        .filter((update) => update['package-ecosystem'] === 'maven')
+        .flatMap((update) => update.ignore ?? []);
+    const declared = new Set();
+    for (const pom of await recursiveReactorPoms(rootPomPath)) {
+        const model = parsePom(await readFile(pom, 'utf8'));
+        for (const coordinate of declaredMavenCoordinates(model)) declared.add(coordinate);
+    }
+    for (const rule of ignores) {
+        const name = rule['dependency-name'];
+        assert.ok(typeof name === 'string' && name.trim(), '.github/dependabot.yml 的 Maven ignore 条目必须填写 dependency-name');
+    }
+    const stale = ignores.map((rule) => rule['dependency-name'])
+        .filter((name) => !name.includes('*') && !declared.has(name));
+    assert.equal(
+        stale.length,
+        0,
+        `.github/dependabot.yml 的 Maven ignore 坐标未在 Reactor POM 中声明：${stale.join(', ')}。请对照 mimir-boot-bom/pom.xml、mimir-boot-parent/pom.xml 或模块 POM 更新 dependency-name，已移除或交由上游 BOM 管理的坐标请删除对应的精确忽略项。`,
+    );
+    return ignores;
+}
+
+async function verifyBomCompatibilityContracts() {
+    const mavenNs = 'http://maven.apache.org/POM/4.0.0';
+    const rootPomPath = path.join(root, 'pom.xml');
+    const bomPath = path.join(root, 'mimir-boot-bom', 'pom.xml');
+    const rootDoc = parseXmlDocument(await readFile(rootPomPath, 'utf8'), rootPomPath);
+    const bomDoc = parseXmlDocument(await readFile(bomPath, 'utf8'), bomPath);
+    const rootProps = new Map();
+    const rootPropsEl = rootDoc.getElementsByTagNameNS(mavenNs, 'properties')[0];
+    if (rootPropsEl) {
+        for (const node of Array.from(rootPropsEl.childNodes)) {
+            if (node.nodeType === 1 && node.localName) rootProps.set(node.localName, (node.textContent || '').trim());
+        }
+    }
+    const bomProps = new Map(rootProps);
+    const bomPropsEl = bomDoc.getElementsByTagNameNS(mavenNs, 'properties')[0];
+    if (bomPropsEl) {
+        for (const node of Array.from(bomPropsEl.childNodes)) {
+            if (node.nodeType === 1 && node.localName) bomProps.set(node.localName, (node.textContent || '').trim());
+        }
+    }
+    const management = bomDoc.getElementsByTagNameNS(mavenNs, 'dependencyManagement')[0];
+    assert.ok(management, 'mimir-boot-bom/pom.xml 缺少 <dependencyManagement>');
+    const managed = new Map();
+    for (const dep of Array.from(management.getElementsByTagNameNS(mavenNs, 'dependency'))) {
+        const groupId = childText(dep, 'groupId', mavenNs);
+        const artifactId = childText(dep, 'artifactId', mavenNs);
+        if (!groupId || !artifactId) continue;
+        const version = resolveVersionProperty(childText(dep, 'version', mavenNs), bomProps);
+        const exclusions = [];
+        for (const ex of Array.from(dep.getElementsByTagNameNS(mavenNs, 'exclusion'))) {
+            exclusions.push(`${childText(ex, 'groupId', mavenNs)}:${childText(ex, 'artifactId', mavenNs)}`);
+        }
+        managed.set(`${groupId}:${artifactId}`, { version, exclusions });
+    }
+
+    const forbiddenOverrides = [];
+    for (const coord of managed.keys()) {
+        if (coord.startsWith('org.mongodb:mongodb-driver-')
+            || coord === 'co.elastic.clients:elasticsearch-java'
+            || coord === 'org.elasticsearch.client:elasticsearch-java') {
+            forbiddenOverrides.push(coord);
+        }
+    }
+    assert.equal(
+        forbiddenOverrides.length,
+        0,
+        `mimir-boot-bom/pom.xml 不得单项覆盖已交回 Spring Boot BOM 管理的驱动/客户端族：${forbiddenOverrides.join(', ')}。请移除覆盖并交由 Spring Boot BOM 管理（见 mimir-boot-bom/README.md）。`,
+    );
+
+    const pairedFamilies = [
+        { groupId: 'com.squareup.okhttp3', artifacts: ['okhttp', 'okhttp-jvm'] },
+        { groupId: 'org.apache.poi', artifacts: ['poi', 'poi-ooxml'] },
+        { groupId: 'org.mapstruct', artifacts: ['mapstruct', 'mapstruct-processor'] },
+        { groupId: 'io.jsonwebtoken', artifacts: ['jjwt-api', 'jjwt-impl', 'jjwt-jackson'] },
+        { groupId: 'org.redisson', artifacts: ['redisson-spring-boot-starter', 'redisson-spring-data-33'] },
+    ];
+    for (const family of pairedFamilies) {
+        const entries = family.artifacts.map((artifact) => {
+            const coord = `${family.groupId}:${artifact}`;
+            const entry = managed.get(coord);
+            assert.ok(
+                entry,
+                `mimir-boot-bom/pom.xml 缺少配套坐标 ${coord}；同族坐标 [${family.artifacts.join(', ')}] 必须成套管理并保持同版（见 mimir-boot-bom/README.md）。`,
+            );
+            return { coord, version: entry.version };
+        });
+        const versions = new Set(entries.map((item) => item.version));
+        assert.equal(
+            versions.size,
+            1,
+            `mimir-boot-bom/pom.xml 配套坐标族 ${family.groupId} 版本不一致：${entries.map((i) => `${i.coord}=${i.version}`).join(', ')}。请复用同一版本属性。`,
+        );
+    }
+    const redissonStarter = managed.get('org.redisson:redisson-spring-boot-starter');
+    assert.ok(
+        redissonStarter.exclusions.includes('org.redisson:redisson-spring-data-35'),
+        'mimir-boot-bom/pom.xml 中的 org.redisson:redisson-spring-boot-starter 必须排除 org.redisson:redisson-spring-data-35，以匹配 Boot 3.3 的 Spring Data 3.3 适配器（见 mimir-boot-bom/README.md）。',
+    );
+
+    const ignores = await verifyDependabotMavenIgnores(rootPomPath);
+    const bootVersion = rootProps.get('spring.boot.version') || '';
+    const springdocVersion = bomProps.get('springdoc.version') || '';
+    if (bootVersion.startsWith('3.3.')) {
+        assert.ok(
+            springdocVersion.startsWith('2.6.'),
+            `Spring Boot 基线为 ${bootVersion}，但 mimir-boot-bom/pom.xml 的 springdoc.version=${springdocVersion} 不是兼容的 2.6.x 系列；请恢复为 2.6.x（见 mimir-boot-bom/README.md#springdoc-与-boot-兼容边界）。`,
+        );
+        assert.ok(
+            ignores.some((rule) => rule['dependency-name'] === 'org.springdoc:springdoc-openapi-starter-webmvc-ui'
+                && rule['update-types']?.includes('version-update:semver-minor')),
+            '.github/dependabot.yml 必须保留对 org.springdoc:springdoc-openapi-starter-webmvc-ui 的 version-update:semver-minor 忽略规则（见 mimir-boot-bom/README.md#springdoc-与-boot-兼容边界）。',
+        );
+    }
+}
+
+function parseRulesetSummary(xmlText, filePath) {
+    const doc = parseXmlDocument(xmlText, filePath);
+    const rules = Array.from(doc.getElementsByTagName('rule'));
+    const xpathNames = [];
+    for (const rule of rules) {
+        if (rule.getAttribute('class') === 'net.sourceforge.pmd.lang.rule.xpath.XPathRule') {
+            const name = rule.getAttribute('name');
+            if (name) xpathNames.push(name);
+        }
+    }
+    return { total: rules.length, xpathNames: xpathNames.sort() };
+}
+
+async function verifyCodeQualityRulesetDocsContract() {
+    const mainXmlPath = path.join(root, 'mimir-boot-code-quality/src/main/resources/mimir-boot/pmd/main-ruleset.xml');
+    const testXmlPath = path.join(root, 'mimir-boot-code-quality/src/main/resources/mimir-boot/pmd/test-ruleset.xml');
+    const readmePath = path.join(root, 'mimir-boot-code-quality/README.md');
+    const archPath = path.join(root, 'docs/design-docs/arch-code-quality-toolchain.md');
+    const mainSummary = parseRulesetSummary(await readFile(mainXmlPath, 'utf8'), mainXmlPath);
+    const testSummary = parseRulesetSummary(await readFile(testXmlPath, 'utf8'), testXmlPath);
+    const totalXPath = mainSummary.xpathNames.length + testSummary.xpathNames.length;
+    const readme = await readFile(readmePath, 'utf8');
+    const archDoc = await readFile(archPath, 'utf8');
+
+    assert.ok(
+        readme.includes(`直接定义 ${mainSummary.total} 条生产规则`),
+        `mimir-boot-code-quality/README.md 中的生产规则数与 main-ruleset.xml 不一致：应为“直接定义 ${mainSummary.total} 条生产规则”。请同步更新该文件。`,
+    );
+    assert.ok(
+        readme.includes(`启用 ${testSummary.total} 条规则`),
+        `mimir-boot-code-quality/README.md 中的测试规则数与 test-ruleset.xml 不一致：应为“启用 ${testSummary.total} 条规则”。请同步更新该文件。`,
+    );
+    const docMainXPath = Array.from(readme.matchAll(/^\|\s*主源码\s*\|\s*`([^`]+)`\s*\|/gmu), (m) => m[1]).sort();
+    const docTestXPath = Array.from(readme.matchAll(/^\|\s*测试源码\s*\|\s*`([^`]+)`\s*\|/gmu), (m) => m[1]).sort();
+    assert.deepEqual(
+        docMainXPath,
+        mainSummary.xpathNames,
+        `mimir-boot-code-quality/README.md 主源码 XPath 规则表与 main-ruleset.xml 不一致；文档=${JSON.stringify(docMainXPath)}，XML=${JSON.stringify(mainSummary.xpathNames)}。请同步更新表格。`,
+    );
+    assert.deepEqual(
+        docTestXPath,
+        testSummary.xpathNames,
+        `mimir-boot-code-quality/README.md 测试源码 XPath 规则表与 test-ruleset.xml 不一致；文档=${JSON.stringify(docTestXPath)}，XML=${JSON.stringify(testSummary.xpathNames)}。请同步更新表格。`,
+    );
+    assert.ok(
+        archDoc.includes(`主源码使用 ${mainSummary.total} 条生产规则，测试使用 ${testSummary.total} 条测试规则`),
+        `docs/design-docs/arch-code-quality-toolchain.md 规则总数与 XML 不一致：应为“主源码使用 ${mainSummary.total} 条生产规则，测试使用 ${testSummary.total} 条测试规则”。请同步更新该文件。`,
+    );
+    assert.ok(
+        archDoc.includes(`其中 ${totalXPath} 条 XPath 规则`),
+        `docs/design-docs/arch-code-quality-toolchain.md 中的 XPath 规则总数与 XML 不一致：应为“其中 ${totalXPath} 条 XPath 规则”。请同步更新该文件。`,
+    );
+}
+
+async function verifyProductionSuppressionRationale() {
+    const starterDirs = readStarterArtifacts(root).map((artifact) => path.join(root, 'mimir-boot-starters', artifact, 'src', 'main', 'java'));
+    const roots = [path.join(root, 'mimir-boot-common', 'src', 'main', 'java'), ...starterDirs];
+    const violations = [];
+    for (const srcRoot of roots) {
+        let javaFiles = [];
+        try {
+            javaFiles = (await walkFiles(srcRoot)).filter((file) => file.endsWith('.java'));
+        } catch {
+            continue;
+        }
+        for (const file of javaFiles) {
+            const relative = path.relative(root, file).replaceAll('\\', '/');
+            const lines = (await readFile(file, 'utf8')).split(/\r?\n/u);
+            for (let index = 0; index < lines.length; index += 1) {
+                if (!lines[index].includes('@SuppressWarnings')) continue;
+                let end = index;
+                let annotation = lines[index];
+                while (end < lines.length && !lines[end].includes(')')) {
+                    end += 1;
+                    if (end < lines.length) annotation += `\n${lines[end]}`;
+                }
+                const tokens = Array.from(annotation.matchAll(/"([^"]+)"/gu), (m) => m[1]);
+                const broad = tokens.filter((token) => token.toLowerCase() === 'all' || token === 'PMD');
+                if (broad.length > 0) {
+                    violations.push(`${relative}:${index + 1}: 禁止使用广谱抑制 ${JSON.stringify(broad)}，请缩小到具体规则或修复根因`);
+                    continue;
+                }
+                const requiresReason = tokens.some((token) => token.startsWith('PMD.') || token.startsWith('java:S'));
+                if (!requiresReason) continue;
+                let hasComment = annotation.includes('//') || annotation.includes('/*');
+                if (!hasComment) {
+                    let cursor = index - 1;
+                    while (cursor >= 0 && (lines[cursor].trim().startsWith('@') || lines[cursor].trim() === '')) cursor -= 1;
+                    if (cursor >= 0 && /^\/\/\s*\S+/u.test(lines[cursor].trim())) hasComment = true;
+                }
+                if (!hasComment) {
+                    violations.push(`${relative}:${index + 1}: @SuppressWarnings(${tokens.join(', ')}) 缺少原因注释`);
+                }
+            }
+        }
+    }
+    assert.equal(
+        violations.length,
+        0,
+        `生产源码存在不合规的 @SuppressWarnings 抑制：\n  - ${violations.join('\n  - ')}\n请优先修复根因；确需保留时在注解同行或紧邻上方用 // 注明原因（见 docs/standards/reliability.md）。`,
+    );
+}
+
 export async function verifyContracts() {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'mimir-release-contracts-'));
     try {
+        await verifyToolsRetentionScope();
+        await verifyEngineeringScripts();
+        await verifyStarterInventoryContracts();
+        await verifyBomCompatibilityContracts();
+        await verifyCodeQualityRulesetDocsContract();
+        await verifyProductionSuppressionRationale();
         await verifyWorkflow(directory);
         await verifyArtifactLayout(directory);
         await verifyConsumerCacheFlow();
@@ -313,7 +784,7 @@ export async function verifyContracts() {
         await verifyMavenCacheFixture(directory);
         await verifyMavenRetryFixture(directory);
         await verifyPublicFixture(directory);
-        process.stdout.write('发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
+        process.stdout.write('工程准入、脚本函数引用、单调时钟、Starter 清单、BOM 兼容、Dependabot 坐标、PMD 文档一致性、抑制理由、发布工作流、制品目录、Portal 观察和公开制品重试契约均通过。\n');
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

@@ -55,48 +55,20 @@ class MybatisPlusAutoConfigurationTest extends BaseUnitTest {
     private ListableBeanFactory createBeanFactoryWithInterceptors(
             List<InnerInterceptor> interceptors) {
         ListableBeanFactory beanFactory = Mockito.mock(ListableBeanFactory.class);
-        if (interceptors != null && !interceptors.isEmpty()) {
-            String[] beanNames = new String[interceptors.size()];
-            for (int i = 0; i < interceptors.size(); i++) {
-                beanNames[i] = "interceptor" + i;
-                // 使用 lenient() 避免不必要的 stubbing 警告
-                Mockito.lenient()
-                        .when(beanFactory.getBean("interceptor" + i, InnerInterceptor.class))
-                        .thenReturn(interceptors.get(i));
-            }
-            Mockito.lenient()
-                    .when(beanFactory.getBeanNamesForType(InnerInterceptor.class, false, false))
-                    .thenReturn(beanNames);
-        } else {
-            Mockito.lenient()
-                    .when(beanFactory.getBeanNamesForType(InnerInterceptor.class, false, false))
-                    .thenReturn(new String[0]);
+        int count = interceptors == null ? 0 : interceptors.size();
+        String[] beanNames = new String[count];
+        for (int i = 0; i < count; i++) {
+            beanNames[i] = "interceptor" + i;
+            Mockito.when(beanFactory.getBean(beanNames[i], InnerInterceptor.class))
+                    .thenReturn(interceptors.get(i));
         }
+        Mockito.when(beanFactory.getBeanNamesForType(InnerInterceptor.class, false, false))
+                .thenReturn(beanNames);
         return beanFactory;
     }
 
-    /** 创建空的 ListableBeanFactory mock（没有拦截器） */
     private ListableBeanFactory createEmptyBeanFactory() {
-        ListableBeanFactory beanFactory = Mockito.mock(ListableBeanFactory.class);
-        // 使用 lenient() 避免不必要的 stubbing 警告（某些测试可能不调用 mybatisPlusInterceptor）
-        Mockito.lenient()
-                .when(beanFactory.getBeanNamesForType(InnerInterceptor.class, false, false))
-                .thenReturn(new String[0]);
-        return beanFactory;
-    }
-
-    /**
-     * 创建带自定义拦截器的 MybatisPlusAutoConfiguration 实例 注意：此方法仅用于创建配置对象，beanFactory 需要单独创建并传入
-     * mybatisPlusInterceptor 方法
-     *
-     * @param interceptors 拦截器列表（已废弃，保留以兼容现有测试）
-     * @return 配置对象
-     */
-    @SuppressWarnings("unused")
-    private MybatisPlusAutoConfiguration createConfigurationWithInterceptors(
-            @SuppressWarnings("unused") List<InnerInterceptor> interceptors) {
-        // 这个方法现在只返回配置对象，beanFactory 在调用 mybatisPlusInterceptor 时传入
-        return new MybatisPlusAutoConfiguration();
+        return createBeanFactoryWithInterceptors(List.of());
     }
 
     @ParameterizedTest
@@ -191,11 +163,15 @@ class MybatisPlusAutoConfigurationTest extends BaseUnitTest {
     }
 
     @Test
-    void createConfigurationWithInterceptors_with_present_list() {
+    void registersSingleCustomInterceptor() {
         List<InnerInterceptor> interceptors =
                 Collections.singletonList(Mockito.mock(InnerInterceptor.class));
-        MybatisPlusAutoConfiguration cfg = createConfigurationWithInterceptors(interceptors);
+        MybatisPlusAutoConfiguration cfg = createConfiguration();
         assertNotNull(cfg);
+        MybatisPlusInterceptor result =
+                cfg.mybatisPlusInterceptor(
+                        new MybatisProperties(), createBeanFactoryWithInterceptors(interceptors));
+        assertTrue(result.getInterceptors().contains(interceptors.get(0)));
     }
 
     @Test

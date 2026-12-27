@@ -98,8 +98,10 @@
 |---|---|---|
 | 依赖管理 | `mimir-boot-bom/` | 统一版本矩阵和上游 BOM 对齐。 |
 | 构建基座 | `mimir-boot-parent/` | 插件版本、profile、质量门禁与发布配置。 |
+| 代码质量 | `mimir-boot-code-quality/` | PMD 规则集与独立 Maven 插件描述符，无运行时 Java 类。 |
 | 公共模型 | `mimir-boot-common/` | 异常、响应、分页、枚举等稳定基础约定。 |
-| 日志与链路 | `mimir-boot-starters/mimir-boot-starter-log/` | 脱敏、TraceId 和访问日志。 |
+| 日志与访问日志 | `mimir-boot-starters/mimir-boot-starter-log/` | 脱敏、TraceId 和访问日志。 |
+| 链路追踪 | `mimir-boot-starters/mimir-boot-starter-tracing/` | Micrometer Observation、OpenTelemetry 追踪与 OTLP 导出，可选适配 Web、Log 和 RPC Core。 |
 | 异常与 Web 增强 | `mimir-boot-starters/mimir-boot-starter-exception/`、`mimir-boot-starters/mimir-boot-starter-web/` | 统一响应、全局异常、CORS 与 Trace。 |
 | 持久层 | `mimir-boot-starters/mimir-boot-starter-mybatis/`、`mimir-boot-starters/mimir-boot-starter-mybatis-processor/` | 分页、审计、字段加密和编译期生成。 |
 | 配置安全 | `mimir-boot-starters/mimir-boot-starter-nacos/` | Nacos `ENC()` 配置加解密。 |

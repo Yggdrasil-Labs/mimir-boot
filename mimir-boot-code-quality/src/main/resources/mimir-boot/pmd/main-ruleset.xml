@@ -41,8 +41,51 @@
   <rule ref="category/java/bestpractices.xml/UnusedPrivateMethod"/>
   <!-- 查找未被使用的局部变量，减少无意义的声明。 -->
   <rule ref="category/java/bestpractices.xml/UnusedLocalVariable"/>
-  <!-- 查找未使用的形参；沿用默认范围，仅检查私有方法和私有构造器，避免要求修改公开签名。 -->
-  <rule ref="category/java/bestpractices.xml/UnusedFormalParameter"/>
+  <!-- 独立规则名使通用 unused 抑制不再跳过检查。保留旧规则名的直接抑制和序列化固定签名。 -->
+  <rule ref="category/java/bestpractices.xml/UnusedFormalParameter" name="AvoidUnusedPrivateParameter">
+    <properties>
+      <property name="violationSuppressXPath">
+        <value><![CDATA[
+          ancestor::*/ModifierList/Annotation[pmd-java:typeIsExactly('java.lang.SuppressWarnings')]
+            /AnnotationMemberList/MemberValuePair/(. | MemberValueArrayInitializer)/StringLiteral[@ConstValue = 'PMD.UnusedFormalParameter']
+          | ../../../self::MethodDeclaration[@Visibility = 'private' and @Void = true() and @Static = false() and @Arity = 1][
+            (@Name = 'readObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectInputStream')])
+            or (@Name = 'writeObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectOutputStream')])
+          ][../../self::ClassDeclaration[
+            pmd-java:typeIs('java.io.Serializable') and not(pmd-java:typeIs('java.io.Externalizable'))
+          ]]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidPlaceholderParameter" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请删除私有方法或构造器中没有使用的占位参数。">
+    <description>补查内置规则按 unused、ignored 前缀跳过的私有形参。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="violationSuppressXPath">
+        <value><![CDATA[
+          ../../../self::MethodDeclaration[@Visibility = 'private' and @Void = true() and @Static = false() and @Arity = 1][
+            (@Name = 'readObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectInputStream')])
+            or (@Name = 'writeObject' and FormalParameters/FormalParameter/VariableId[pmd-java:typeIsExactly('java.io.ObjectOutputStream')])
+          ][../../self::ClassDeclaration[
+            pmd-java:typeIs('java.io.Serializable') and not(pmd-java:typeIs('java.io.Externalizable'))
+          ]]
+        ]]></value>
+      </property>
+      <property name="xpath">
+        <value><![CDATA[
+          //*[self::MethodDeclaration or self::ConstructorDeclaration][@Visibility = 'private'][Block or ConstructorBody]
+            /FormalParameters/FormalParameter/VariableId[
+              starts-with(@Name, 'ignored') or starts-with(@Name, 'unused')
+            ][not(@Name = ../../../(Block | ConstructorBody)//VariableAccess[
+              not(parent::AssignmentExpression[@Operator = '=']/*[1] is .)
+            ]/@Name)]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
   <!-- 检查赋值后未被读取就被覆盖或离开作用域的值，发现无效赋值。 -->
   <rule ref="category/java/bestpractices.xml/UnusedAssignment"/>
   <!-- 检查 catch 中重新抛出的异常是否保留原异常信息，避免丢失诊断堆栈。 -->
@@ -152,6 +195,43 @@
           //MethodCall[@MethodName = 'equals'][
             (MethodCall[pmd-java:matchesSig('java.lang.Class#getName()')] and ArgumentList/StringLiteral)
             or (StringLiteral and ArgumentList/MethodCall[pmd-java:matchesSig('java.lang.Class#getName()')])
+          ]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidWallClockElapsedTime" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请勿使用 System.currentTimeMillis() 计算耗时或超时截止时间，系统校时会引发负值或偏差；请改用 System.nanoTime() 配合 TimeUnit.NANOSECONDS.toMillis(...) 或 Duration.ofNanos(...)。">
+    <description>检查 System.currentTimeMillis() 参与数值加减运算的表达式，排除字符串拼接，避免误用墙钟计算耗时或超时。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //InfixExpression[@Operator = ('-', '+')][not(pmd-java:typeIsExactly('java.lang.String'))][
+            .//MethodCall[pmd-java:matchesSig('java.lang.System#currentTimeMillis()')]
+          ]
+        ]]></value>
+      </property>
+    </properties>
+  </rule>
+  <rule name="AvoidDirectMdcMutation" language="java"
+        class="net.sourceforge.pmd.lang.rule.xpath.XPathRule"
+        message="请勿在业务或编排代码中直接修改 SLF4J MDC，避免异常路径或异步线程残留串用；请改用 com.yggdrasil.labs.common.util.MdcScope（配合 try-with-resources 自动恢复）。">
+    <description>检查直接调用 org.slf4j.MDC 的 put、remove、clear 或 setContextMap 写方法，保留只读读取及底层封装的显式豁免。</description>
+    <priority>3</priority>
+    <properties>
+      <property name="xpath">
+        <value><![CDATA[
+          //MethodCall[
+            pmd-java:matchesSig('org.slf4j.MDC#put(_,_)')
+            or pmd-java:matchesSig('org.slf4j.MDC#remove(_)')
+            or pmd-java:matchesSig('org.slf4j.MDC#clear()')
+            or pmd-java:matchesSig('org.slf4j.MDC#setContextMap(_)')
+          ]
+          | //MethodReference[
+            @MethodName = ('put', 'remove', 'clear', 'setContextMap')
+            and TypeExpression/ClassType[pmd-java:typeIs('org.slf4j.MDC')]
           ]
         ]]></value>
       </property>

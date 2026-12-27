@@ -29,6 +29,7 @@
 
 - 需要同时配置数据源（如 HikariCP、Druid 等）
 - 从 MyBatis-Plus 3.5.9 开始，分页插件需要单独引入 `mybatis-plus-jsqlparser` 依赖，本 Starter 已自动包含
+- [MyBatis-Plus 3.5.19](https://github.com/baomidou/mybatis-plus/releases/tag/v3.5.19) 删除了部分已弃用 API。升级前将 `BaseMapper.deleteBatchIds` 改为 `deleteByIds`，直接依赖 `mybatis-plus-jsqlparser-common` 的应用应改用对应的 JSqlParser 适配模块并重新编译。
 
 ### 与 Processor 配合使用
 
@@ -269,7 +270,9 @@ public class CustomCryptoKeyProvider implements CryptoKeyProvider {
 
 #### 启用 JSON SQL 日志
 
-未显式配置时，`dev`、`local`、`development`、`test` profile 默认启用；其他环境需要显式配置：
+未显式配置时，`dev`、`local`、`development`、`test` profile 默认启用；其他环境需要显式配置。
+
+JSON SQL 与慢 SQL 开关均按 Spring Binder 解析。`true`、`on`、`yes`、`1` 表示启用，`false`、`off`、`no`、`0` 表示禁用。升级后，原先未触发自动装配的 `on`、`yes`、`1` 会启用对应日志。需要关闭时请明确配置 `false`。
 
 ```yaml
 mimir:
@@ -331,7 +334,7 @@ mimir:
         threshold-ms: 1000
 ```
 
-`enabled` 默认 `true`；`threshold-ms` 默认 `1000`，合法范围为 1 至 9223372036854 毫秒，关闭记录时也会校验。配置在启动时绑定，不承诺动态刷新。将 `SQL.SLOW` 的 WARN 级别关闭也会跳过计时及模板处理。可以提供自己的 `SlowSqlInterceptor` Bean 替换默认实例；若使用子类，须按 MyBatis 插件约定在子类重新声明 `@Intercepts`，覆盖 query、update 和 queryCursor 三种签名。
+`enabled` 默认 `true`，布尔别名及升级影响见[启用 JSON SQL 日志](#启用-json-sql-日志)。`threshold-ms` 默认 `1000`，合法范围为 1 至 9223372036854 毫秒，关闭记录时也会校验。配置在启动时绑定，不承诺动态刷新。将 `SQL.SLOW` 的 WARN 级别关闭也会跳过计时及模板处理。可以提供自己的 `SlowSqlInterceptor` Bean 替换默认实例；若使用子类，须按 MyBatis 插件约定在子类重新声明 `@Intercepts`，覆盖 query、update 和 queryCursor 三种签名。
 
 日志消息为单行 JSON，含 `statementId`、`operation`、`elapsedMs`、`thresholdMs`、`timingScope`、`outcome`、`errorType`、`sql` 和 `sqlStatus`。`ERROR` 是执行结果字段，日志级别仍为 WARN。失败时只记录异常类名，不记录异常消息、堆栈、参数或原始 SQL；常规日志故障不会改变 SQL 的返回值或异常。不要在动态构造的 `statementId` 中放入秘密。
 
@@ -339,7 +342,7 @@ mimir:
 
 计时覆盖 `StatementHandler` 的 query、update 和 cursor 创建；query 包含结果映射与嵌套调用，cursor 不包含后续遍历。分页 count 和主查询、`selectKey` 与外层更新分别计时，嵌套耗时可能重叠，不能相加为数据库独占时间。缓存命中未执行语句时不记录；连接获取、prepare、batch 添加和 flush 不在本能力覆盖范围。
 
-框架默认分页插件使用当前工厂配置创建 COUNT 语句，避免 MyBatis-Plus 3.5.17 的静态 COUNT 缓存在多个工厂之间复用配置。应用自行提供 `MybatisPlusInterceptor` 或分页插件时，需自行处理该上游缓存限制；否则相同 Mapper 语句 ID 的 COUNT 可能沿用先前工厂的拦截器或阈值。
+框架默认分页插件使用当前工厂配置创建 COUNT 语句。MyBatis-Plus 3.5.19 将 COUNT 缓存改为按分页插件实例持有。应用自行提供分页插件时，多个工厂仍应使用独立实例，避免同一 Mapper 语句 ID 的 COUNT 沿用其他工厂的配置。
 
 框架只为 **MyBatis-Plus 自动创建的 `SqlSessionFactory`** 自动接入一次慢 SQL 拦截器，包括使用路由 DataSource 的单工厂场景。应用声明任何自建 `SqlSessionFactory` 后，MyBatis-Plus 不再创建默认工厂；自建工厂未安装拦截器时不会产生慢 SQL 记录。如果工厂已经注入完整 `Interceptor[]` 并调用 `setPlugins`，慢 SQL 拦截器已包含在内，不应重复添加：
 
@@ -361,7 +364,7 @@ SqlSessionFactory sqlSessionFactory(DataSource dataSource, Interceptor[] interce
 }
 ```
 
-`setPlugins` 会替换原插件数组，不能只传慢 SQL 拦截器而丢掉分页等插件。也可在工厂构建前使用 MyBatis-Plus 3.5.17 的 `MybatisSqlSessionFactoryBean.addPlugins(...)` 追加；或在工厂构建后、任何 SQL 执行之前使用 `Configuration.addInterceptor(...)` 追加。后者不允许与 SQL 运行并发修改插件链。上述方式均需先检查是否已注册，避免重复记录；其他 MyBatis-Plus 版本需自行复核 `addPlugins` 行为。
+`setPlugins` 会替换原插件数组，不能只传慢 SQL 拦截器而丢掉分页等插件。也可在工厂构建前使用 MyBatis-Plus 3.5.19 的 `MybatisSqlSessionFactoryBean.addPlugins(...)` 追加；或在工厂构建后、任何 SQL 执行之前使用 `Configuration.addInterceptor(...)` 追加。后者不允许与 SQL 运行并发修改插件链。上述方式均需先检查是否已注册，避免重复记录；其他 MyBatis-Plus 版本需自行复核 `addPlugins` 行为。
 
 选择 Mimir Log 容器预设时 `SQL.SLOW` 输出到标准输出，服务器预设输出到 `sql.log`；未使用预设时由应用日志配置决定。同步输出或异步队列满时可能阻塞，配置为非阻塞时可能丢弃；产生日志事件不等于采集或持久化成功。
 

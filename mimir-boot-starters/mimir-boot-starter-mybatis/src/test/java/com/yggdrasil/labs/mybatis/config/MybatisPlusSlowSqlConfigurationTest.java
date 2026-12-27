@@ -3,6 +3,8 @@ package com.yggdrasil.labs.mybatis.config;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -35,6 +37,33 @@ class MybatisPlusSlowSqlConfigurationTest {
                             assertNull(context.getStartupFailure());
                             assertFalse(context.getBean(SlowSqlProperties.class).isEnabled());
                             assertTrue(context.getBeansOfType(SlowSqlInterceptor.class).isEmpty());
+                        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "true,true",
+        "on,true",
+        "yes,true",
+        "1,true",
+        "false,false",
+        "off,false",
+        "no,false",
+        "0,false"
+    })
+    void slowSqlRegistrationMatchesBoundProperty(String value, boolean enabled) {
+        runner.withPropertyValues(
+                        "mimir.boot.mybatis.slow-sql.enabled=" + value,
+                        "mimir.boot.mybatis.slow-sql.threshold-ms=25")
+                .run(
+                        context -> {
+                            assertNull(context.getStartupFailure());
+                            SlowSqlProperties properties = context.getBean(SlowSqlProperties.class);
+                            assertEquals(enabled, properties.isEnabled());
+                            assertEquals(25, properties.getThresholdMs());
+                            assertEquals(
+                                    enabled ? 1 : 0,
+                                    context.getBeansOfType(SlowSqlInterceptor.class).size());
                         });
     }
 

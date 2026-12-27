@@ -2,7 +2,6 @@ package com.yggdrasil.labs.web.interceptor;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.Optional;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -11,6 +10,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import com.yggdrasil.labs.common.util.IpUtils;
+import com.yggdrasil.labs.common.util.MdcScope;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -51,14 +51,16 @@ public class WebInterceptor implements AsyncHandlerInterceptor {
      * @return 是否继续处理
      */
     @Override
+    @SuppressWarnings(
+            "PMD.CloseResource") // 生命周期跨拦截器回调，由 afterCompletion/afterConcurrentHandlingStarted
+    // 弹出关闭。
     public boolean preHandle(
             HttpServletRequest request, HttpServletResponse response, Object handler) {
         // 提取并设置客户端 IP
         String clientIp = getClientIp(request);
-        ipMdcStack(request).push(Optional.ofNullable(org.slf4j.MDC.get(IP)));
-        if (StringUtils.hasText(clientIp)) {
-            org.slf4j.MDC.put(IP, clientIp);
-        }
+        MdcScope scope =
+                StringUtils.hasText(clientIp) ? MdcScope.put(IP, clientIp) : MdcScope.capture(IP);
+        ipMdcStack(request).push(scope);
 
         return true;
     }
@@ -89,11 +91,11 @@ public class WebInterceptor implements AsyncHandlerInterceptor {
     }
 
     private void restorePreviousIp(HttpServletRequest request) {
-        Deque<Optional<String>> stack = ipMdcStackOrNull(request);
+        Deque<MdcScope> stack = ipMdcStackOrNull(request);
         if (stack == null || stack.isEmpty()) {
             return;
         }
-        restoreMdcValue(IP, stack.pop());
+        stack.pop().close();
         if (stack.isEmpty()) {
             request.removeAttribute(IP_MDC_STACK_ATTRIBUTE);
         }
@@ -110,8 +112,8 @@ public class WebInterceptor implements AsyncHandlerInterceptor {
     }
 
     @SuppressWarnings("unchecked")
-    private Deque<Optional<String>> ipMdcStack(HttpServletRequest request) {
-        Deque<Optional<String>> stack = ipMdcStackOrNull(request);
+    private Deque<MdcScope> ipMdcStack(HttpServletRequest request) {
+        Deque<MdcScope> stack = ipMdcStackOrNull(request);
         if (stack == null) {
             stack = new ArrayDeque<>();
             request.setAttribute(IP_MDC_STACK_ATTRIBUTE, stack);
@@ -120,15 +122,7 @@ public class WebInterceptor implements AsyncHandlerInterceptor {
     }
 
     @SuppressWarnings("unchecked")
-    private Deque<Optional<String>> ipMdcStackOrNull(HttpServletRequest request) {
-        return (Deque<Optional<String>>) request.getAttribute(IP_MDC_STACK_ATTRIBUTE);
-    }
-
-    private void restoreMdcValue(String key, Optional<String> previousValue) {
-        if (previousValue.isPresent()) {
-            org.slf4j.MDC.put(key, previousValue.get());
-        } else {
-            org.slf4j.MDC.remove(key);
-        }
+    private Deque<MdcScope> ipMdcStackOrNull(HttpServletRequest request) {
+        return (Deque<MdcScope>) request.getAttribute(IP_MDC_STACK_ATTRIBUTE);
     }
 }

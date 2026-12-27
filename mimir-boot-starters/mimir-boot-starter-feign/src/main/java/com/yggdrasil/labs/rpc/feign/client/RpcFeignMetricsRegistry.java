@@ -130,7 +130,7 @@ final class RpcFeignMetricsRegistry implements ObservationRegistry {
                         "io.micrometer.tracing.handler.TracingObservationHandler", type);
         Class<?> mimir =
                 RpcFeignOptionalTypes.resolve(
-                        "com.yggdrasil.labs.tracing.tracing.TraceObservationHandler", type);
+                        "com.yggdrasil.labs.tracing.core.TraceObservationHandler", type);
         return (micrometer != null && micrometer.isAssignableFrom(type))
                 || (mimir != null && mimir.isAssignableFrom(type));
     }

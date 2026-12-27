@@ -114,6 +114,8 @@ public class MdcUtil {
     }
 
     /** 设置上下文值 */
+    // Log Starter 公开 MDC 工具门面，保留既有直接操作语义。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void put(String key, String value) {
         if (value != null && !value.isEmpty()) {
             org.slf4j.MDC.put(key, value);
@@ -126,6 +128,8 @@ public class MdcUtil {
     }
 
     /** 移除上下文值 */
+    // Log Starter 公开 MDC 工具门面，保留既有直接操作语义。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void remove(String key) {
         org.slf4j.MDC.remove(key);
     }
@@ -165,11 +169,15 @@ public class MdcUtil {
     }
 
     /** 清除所有上下文 */
+    // Log Starter 公开 MDC 工具门面，保留既有直接操作语义。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void clear() {
         getAll().keySet().forEach(org.slf4j.MDC::remove);
     }
 
     /** 设置上下文（替换所有现有上下文） */
+    // Log Starter 公开 MDC 工具门面，保留既有直接操作语义。
+    @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void setContextMap(Map<String, String> context) {
         org.slf4j.MDC.setContextMap(context);
     }

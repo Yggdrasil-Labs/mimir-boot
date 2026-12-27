@@ -98,6 +98,10 @@ public class MicrometerTracerBridge implements RpcTracerBridge {
 
 调用耗时使用 `System.nanoTime()` 的差值，避免系统时间调整影响结果；`RpcCallContext.startTime` 继续记录调用开始的日历时间。
 
+同步执行可复用 [`RpcExecutionTemplate.execute`](src/main/java/com/yggdrasil/labs/rpc/core/support/RpcExecutionTemplate.java)，上下文注入遵循模板的配置；下例展示仅调度 Hook 的底层迁移写法。
+
+<!-- rpc-migration-sync -->
+
 ```java
 long startNanos = System.nanoTime();
 RpcHookInvocation invocation = hookChain.open(context);
@@ -107,7 +111,7 @@ try {
     invocation.completeSuccess(
             RpcCallResult.success(Duration.ofNanos(System.nanoTime() - startNanos)));
     return value;
-} catch (RuntimeException error) {
+} catch (RuntimeException | Error error) {
     invocation.completeFailure(
             RpcCallResult.failure(Duration.ofNanos(System.nanoTime() - startNanos), error), error);
     throw error;
@@ -116,21 +120,16 @@ try {
 }
 ```
 
-**异步调用**：`openAsync` 返回的 `RpcAsyncHookInvocation` 不是 `AutoCloseable`，不要使用 try-with-resources，也不要在返回异步结果时提前清理；终态交给完成回调，重复终态不会重复清理。回调注册失败时，用实际异常调用 `completeFailure`（或无异常时 `completeWithoutResult()`）。
+**异步调用**：`openAsync` 返回的 `RpcAsyncHookInvocation` 不是 `AutoCloseable`，不要使用 try-with-resources，也不要在返回异步结果时提前清理；终态交给完成回调，重复终态不会重复清理。准备阶段与回调注册失败均用实际异常调用 `completeFailure`（或无异常时 `completeWithoutResult()`），已完成的调用由句柄现有终态保证不会重复清理。
+
+<!-- rpc-migration-async -->
 
 ```java
 long startNanos = System.nanoTime();
 RpcAsyncHookInvocation invocation = hookChain.openAsync(context);
-CompletableFuture<T> future;
 try {
     invocation.before();
-    future = remoteCall.get();
-} catch (RuntimeException error) {
-    invocation.completeFailure(
-            RpcCallResult.failure(Duration.ofNanos(System.nanoTime() - startNanos), error), error);
-    throw error;
-}
-try {
+    CompletableFuture<T> future = remoteCall.get();
     return future.whenComplete((value, error) -> {
         Duration duration = Duration.ofNanos(System.nanoTime() - startNanos);
         if (error == null) {
@@ -139,12 +138,10 @@ try {
             invocation.completeFailure(RpcCallResult.failure(duration, error), error);
         }
     });
-} catch (RuntimeException registrationFailure) {
+} catch (RuntimeException | Error error) {
     invocation.completeFailure(
-            RpcCallResult.failure(
-                    Duration.ofNanos(System.nanoTime() - startNanos), registrationFailure),
-            registrationFailure);
-    throw registrationFailure;
+            RpcCallResult.failure(Duration.ofNanos(System.nanoTime() - startNanos), error), error);
+    throw error;
 }
 ```
 

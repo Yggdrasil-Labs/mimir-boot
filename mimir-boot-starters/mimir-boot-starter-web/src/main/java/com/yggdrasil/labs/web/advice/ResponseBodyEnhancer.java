@@ -147,10 +147,10 @@ public class ResponseBodyEnhancer implements ResponseBodyAdvice<R<?>> {
             return body;
         }
 
-        // 从 MDC 获取 traceId
+        // 从 MDC 获取 traceId；不原地修改入参，避免共享响应体在多次请求间串用旧 ID。
         String traceId = getTraceId();
         if (traceId != null && !traceId.isEmpty()) {
-            body.setTraceId(traceId);
+            return body.copyWithTraceId(traceId);
         }
 
         return body;

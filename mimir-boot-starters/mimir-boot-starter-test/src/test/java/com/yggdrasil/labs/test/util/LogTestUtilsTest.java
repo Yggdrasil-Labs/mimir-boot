@@ -2,6 +2,15 @@ package com.yggdrasil.labs.test.util;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,6 +20,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.Appender;
 import ch.qos.logback.core.read.ListAppender;
 
 /**
@@ -316,5 +326,160 @@ class LogTestUtilsTest {
 
         LogTestUtils.assertLogLevel(appender, 2, Level.ERROR);
         LogTestUtils.assertLogContains(appender, 2, "Third");
+    }
+
+    @Test
+    void nestedCaptureRestoresStateOnLifoCleanup() {
+        Logger target = prepareLogger("test.nested.lifo", Level.WARN, true);
+        try {
+            ListAppender<ILoggingEvent> outer = LogTestUtils.setupLogger(target.getName());
+            ListAppender<ILoggingEvent> inner = LogTestUtils.setupLogger(target.getName());
+
+            LogTestUtils.cleanupLogger(target, inner);
+            assertEquals(Level.TRACE, target.getLevel());
+            assertFalse(target.isAdditive());
+            target.trace("outer-only-trace");
+            assertEquals(1, LogTestUtils.getLogSize(outer));
+            LogTestUtils.assertLogContains(outer, 0, "outer-only-trace");
+
+            LogTestUtils.cleanupLogger(target, outer);
+            assertLoggerRestored(target, Level.WARN, true);
+        } finally {
+            resetLogger(target, null, true);
+        }
+    }
+
+    @Test
+    void nestedCaptureRestoresStateOnFifoCleanup() {
+        Logger target = prepareLogger("test.nested.fifo", Level.WARN, true);
+        try {
+            ListAppender<ILoggingEvent> first = LogTestUtils.setupLogger(target.getName());
+            ListAppender<ILoggingEvent> second = LogTestUtils.setupLogger(target.getName());
+
+            LogTestUtils.cleanupLogger(target, first);
+            assertEquals(Level.TRACE, target.getLevel());
+            assertFalse(target.isAdditive());
+            target.trace("second-only-trace");
+            assertEquals(1, LogTestUtils.getLogSize(second));
+            LogTestUtils.assertLogContains(second, 0, "second-only-trace");
+
+            LogTestUtils.cleanupLogger(target, second);
+            assertLoggerRestored(target, Level.WARN, true);
+        } finally {
+            resetLogger(target, null, true);
+        }
+    }
+
+    @Test
+    void duplicateCleanupIsIdempotentAndRestoresNullLevel() {
+        Logger target = prepareLogger("test.nested.idempotent", null, true);
+        try {
+            ListAppender<ILoggingEvent> first = LogTestUtils.setupLogger(target.getName());
+            LogTestUtils.cleanupLogger(target, first);
+            assertLoggerRestored(target, null, true);
+
+            ListAppender<ILoggingEvent> second = LogTestUtils.setupLogger(target.getName());
+            LogTestUtils.cleanupLogger(target, first);
+            assertEquals(Level.TRACE, target.getLevel());
+            assertFalse(target.isAdditive());
+            target.trace("still-active");
+            assertEquals(1, LogTestUtils.getLogSize(second));
+
+            LogTestUtils.cleanupLogger(target, second);
+            assertLoggerRestored(target, null, true);
+        } finally {
+            resetLogger(target, null, true);
+        }
+    }
+
+    @Test
+    void exceptionDuringInnerCaptureDoesNotCorruptOuterOrOriginalState() {
+        Logger target = prepareLogger("test.nested.exception", Level.INFO, true);
+        ListAppender<ILoggingEvent> outer = LogTestUtils.setupLogger(target.getName());
+        try {
+            RuntimeException thrown =
+                    assertThrows(RuntimeException.class, () -> runFailingInnerCapture(target));
+            assertEquals("boom", thrown.getMessage());
+            assertEquals(Level.TRACE, target.getLevel());
+            target.trace("after-exception");
+            assertEquals(1, LogTestUtils.getLogSize(outer));
+        } finally {
+            LogTestUtils.cleanupLogger(target, outer);
+        }
+        assertLoggerRestored(target, Level.INFO, true);
+        resetLogger(target, null, true);
+    }
+
+    private static void runFailingInnerCapture(Logger target) {
+        ListAppender<ILoggingEvent> inner = LogTestUtils.setupLogger(target.getName());
+        try {
+            throw new IllegalStateException("boom");
+        } finally {
+            LogTestUtils.cleanupLogger(target, inner);
+        }
+    }
+
+    @Test
+    void concurrentCaptureAndCleanupRestoresOriginalStateWithoutLeaks() throws Exception {
+        Logger target = prepareLogger("test.nested.concurrent", Level.ERROR, true);
+        int threads = 6;
+        int rounds = 20;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < threads; i++) {
+                int id = i;
+                futures.add(
+                        executor.submit(
+                                () -> {
+                                    ready.countDown();
+                                    start.await();
+                                    for (int round = 0; round < rounds; round++) {
+                                        ListAppender<ILoggingEvent> local =
+                                                LogTestUtils.setupLogger(target.getName());
+                                        try {
+                                            target.trace("worker-" + id + "-round-" + round);
+                                        } finally {
+                                            LogTestUtils.cleanupLogger(target, local);
+                                        }
+                                    }
+                                    return null;
+                                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get(10, TimeUnit.SECONDS);
+            }
+            assertLoggerRestored(target, Level.ERROR, true);
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+            resetLogger(target, null, true);
+        }
+    }
+
+    private static Logger prepareLogger(String name, Level level, boolean additive) {
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        Logger target = context.getLogger(name);
+        target.setLevel(level);
+        target.setAdditive(additive);
+        return target;
+    }
+
+    private static void resetLogger(Logger target, Level level, boolean additive) {
+        target.detachAndStopAllAppenders();
+        target.setLevel(level);
+        target.setAdditive(additive);
+    }
+
+    private static void assertLoggerRestored(
+            Logger target, Level expectedLevel, boolean expectedAdditive) {
+        assertEquals(expectedLevel, target.getLevel());
+        assertEquals(expectedAdditive, target.isAdditive());
+        Iterator<Appender<ILoggingEvent>> iterator = target.iteratorForAppenders();
+        assertFalse(iterator.hasNext(), "清理完成后不应残留任何 appender");
     }
 }

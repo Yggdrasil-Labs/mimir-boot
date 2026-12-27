@@ -43,13 +43,38 @@ public final class LayerSpec {
      * @param name 层名
      * @param packageNames 该层包含的完整包名列表，不使用 ArchUnit 通配标识
      * @return 当前声明，供继续添加下一层
-     * @throws IllegalArgumentException 层名为空或重复，或包名列表为空、包含无效包名时抛出
+     * @throws IllegalArgumentException 层名为空或重复、包名列表为空、包含无效包名，或与已声明层存在包重叠时抛出
      */
     public LayerSpec layer(String name, String... packageNames) {
         requireName(name);
         ArchPackages.patterns(packageNames, "packageNames", false);
+        requireDisjointFromExistingLayers(name, packageNames);
         layers.put(name, List.of(packageNames));
         return this;
+    }
+
+    /** 检查新声明层的包名是否与已有层存在相同或父子包含关系。 */
+    private void requireDisjointFromExistingLayers(String name, String... packageNames) {
+        for (Map.Entry<String, List<String>> existing : layers.entrySet()) {
+            String existingName = existing.getKey();
+            for (String existingPackage : existing.getValue()) {
+                for (String candidatePackage : packageNames) {
+                    if (ArchPackages.contains(existingPackage, candidatePackage)
+                            || ArchPackages.contains(candidatePackage, existingPackage)) {
+                        throw new IllegalArgumentException(
+                                "packageNames 与已声明层存在包重叠：层 "
+                                        + existingName
+                                        + " ("
+                                        + existingPackage
+                                        + ") 与层 "
+                                        + name
+                                        + " ("
+                                        + candidatePackage
+                                        + ")");
+                    }
+                }
+            }
+        }
     }
 
     /**

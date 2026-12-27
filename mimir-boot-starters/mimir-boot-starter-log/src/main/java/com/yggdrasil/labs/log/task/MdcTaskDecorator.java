@@ -27,6 +27,11 @@ public final class MdcTaskDecorator implements TaskDecorator {
         this.business = business;
     }
 
+    /** 返回被本装饰器包装的内层业务装饰器；未包装业务装饰器时返回 {@code null}。 */
+    public TaskDecorator unwrapBusiness() {
+        return business;
+    }
+
     /**
      * 包装任务并在当前线程捕获 MDC 快照
      *

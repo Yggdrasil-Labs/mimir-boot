@@ -14,7 +14,7 @@ import org.springframework.mock.web.MockFilterConfig;
 import org.springframework.web.filter.DelegatingFilterProxy;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
 import com.yggdrasil.labs.web.tracing.WebTraceIdentity;
 
 import io.micrometer.observation.ObservationRegistry;

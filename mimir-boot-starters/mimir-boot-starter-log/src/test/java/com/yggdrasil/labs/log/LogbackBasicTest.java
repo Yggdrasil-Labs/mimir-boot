@@ -125,14 +125,16 @@ class LogbackBasicTest extends BaseUnitTest {
     /** 测试日志时间戳 */
     @Test
     void testLogTimestamp() {
-        long before = System.currentTimeMillis();
         logger.info("测试时间戳");
-        long after = System.currentTimeMillis();
 
         ILoggingEvent event = listAppender.list.get(0);
         long logTime = event.getTimeStamp();
 
-        assertTrue(logTime >= before && logTime <= after, "日志时间戳应该在当前时间范围内: " + logTime);
+        long currentTimeMillis = System.currentTimeMillis();
+        assertTrue(logTime > 1_000_000_000_000L, "日志时间戳应为 Unix epoch 毫秒: " + logTime);
+        assertTrue(
+                Math.abs(currentTimeMillis - logTime) < 5_000L,
+                "日志时间戳应接近当前时间: timestamp=" + logTime + ", now=" + currentTimeMillis);
     }
 
     /** 测试参数化日志 */

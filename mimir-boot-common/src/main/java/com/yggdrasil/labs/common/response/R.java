@@ -15,7 +15,9 @@ import lombok.Data;
  * @since 1.0.0
  */
 @Data
-public class R<T extends Serializable> implements Serializable {
+@SuppressWarnings(
+        "java:S2157") // 仅用于 copyWithTraceId 内部通过 Object.clone 保留子类类型，不覆写 clone() 以避免触发 java:S2975。
+public class R<T extends Serializable> implements Serializable, Cloneable {
 
     @Serial private static final long serialVersionUID = 1L;
 
@@ -51,6 +53,24 @@ public class R<T extends Serializable> implements Serializable {
         this.code = code;
         this.message = message;
         this.data = data;
+    }
+
+    /**
+     * 创建仅替换追踪 ID 的浅拷贝，保留运行时子类、时间戳及其余字段。业务数据仍与原响应共享。
+     *
+     * @param traceId 副本的追踪 ID
+     * @return 当前响应的独立副本
+     */
+    public R<T> copyWithTraceId(String traceId) {
+        try {
+            // Object.clone 保留实际类型和泛型载荷，无需调用子类构造器或序列化业务数据。
+            @SuppressWarnings("unchecked")
+            R<T> copy = (R<T>) super.clone();
+            copy.traceId = traceId;
+            return copy;
+        } catch (CloneNotSupportedException ex) {
+            throw new AssertionError(ex);
+        }
     }
 
     /**

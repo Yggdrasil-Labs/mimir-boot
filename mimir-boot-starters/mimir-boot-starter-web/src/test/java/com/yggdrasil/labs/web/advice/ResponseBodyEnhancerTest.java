@@ -423,4 +423,98 @@ class ResponseBodyEnhancerTest extends BaseUnitTest {
         // 验证 traceId 为 null（因为没有可用的 traceId）
         assertNull(result.getTraceId());
     }
+
+    @Test
+    void reusedResponseInstancesDoNotLeakTraceIdAcrossRequests() throws Exception {
+        when(webProperties.getResponse()).thenReturn(responseConfig);
+        when(responseConfig.isAutoFillTraceId()).thenReturn(true);
+
+        R<String> shared = R.success("shared-data");
+        org.slf4j.MDC.put("traceId", "trace-A");
+        R<?> first =
+                responseBodyEnhancer.beforeBodyWrite(
+                        shared,
+                        returnType,
+                        MediaType.APPLICATION_JSON,
+                        StringHttpMessageConverter.class,
+                        request,
+                        response);
+        org.slf4j.MDC.put("traceId", "trace-B");
+        R<?> second =
+                responseBodyEnhancer.beforeBodyWrite(
+                        shared,
+                        returnType,
+                        MediaType.APPLICATION_JSON,
+                        StringHttpMessageConverter.class,
+                        request,
+                        response);
+
+        assertEquals("trace-A", first.getTraceId());
+        assertEquals("trace-B", second.getTraceId());
+        assertNull(shared.getTraceId());
+        assertNotSame(shared, first);
+        assertNotSame(shared, second);
+
+        // 自定义 R 子类（含额外字段和嵌套 traceId）在两个不同 trace 下序列化互不污染
+        NestedTracePayload nested = new NestedTracePayload("inner-trace");
+        CustomResponse sharedSub = new CustomResponse("extra-value", nested);
+        com.fasterxml.jackson.databind.ObjectMapper mapper =
+                new com.fasterxml.jackson.databind.ObjectMapper();
+        mapper.setSerializationInclusion(
+                com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL);
+
+        org.slf4j.MDC.put("traceId", "sub-A");
+        R<?> subFirst =
+                responseBodyEnhancer.beforeBodyWrite(
+                        sharedSub,
+                        returnType,
+                        MediaType.APPLICATION_JSON,
+                        StringHttpMessageConverter.class,
+                        request,
+                        response);
+        org.slf4j.MDC.put("traceId", "sub-B");
+        R<?> subSecond =
+                responseBodyEnhancer.beforeBodyWrite(
+                        sharedSub,
+                        returnType,
+                        MediaType.APPLICATION_JSON,
+                        StringHttpMessageConverter.class,
+                        request,
+                        response);
+
+        var nodeA = mapper.readTree(mapper.writeValueAsString(subFirst));
+        var nodeB = mapper.readTree(mapper.writeValueAsString(subSecond));
+        assertEquals("sub-A", nodeA.get("traceId").asText());
+        assertEquals("sub-B", nodeB.get("traceId").asText());
+        assertEquals("extra-value", nodeA.get("extra").asText());
+        assertEquals("extra-value", nodeB.get("extra").asText());
+        assertEquals("inner-trace", nodeA.get("data").get("traceId").asText());
+        assertEquals("inner-trace", nodeB.get("data").get("traceId").asText());
+        assertNull(sharedSub.getTraceId());
+    }
+
+    static class NestedTracePayload implements java.io.Serializable {
+        private final String traceId;
+
+        NestedTracePayload(String traceId) {
+            this.traceId = traceId;
+        }
+
+        public String getTraceId() {
+            return traceId;
+        }
+    }
+
+    static class CustomResponse extends R<NestedTracePayload> {
+        private final String extra;
+
+        CustomResponse(String extra, NestedTracePayload payload) {
+            super("0000", "ok", payload);
+            this.extra = extra;
+        }
+
+        public String getExtra() {
+            return extra;
+        }
+    }
 }

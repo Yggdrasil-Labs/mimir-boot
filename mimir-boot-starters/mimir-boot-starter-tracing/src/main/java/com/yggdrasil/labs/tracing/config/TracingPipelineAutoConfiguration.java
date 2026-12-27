@@ -11,17 +11,18 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
 import org.springframework.util.StringUtils;
 
+import com.yggdrasil.labs.tracing.core.ConditionalOnTracingProperty;
+import com.yggdrasil.labs.tracing.core.TraceObservationHandler;
+import com.yggdrasil.labs.tracing.core.TracingPipeline;
+import com.yggdrasil.labs.tracing.core.TracingPropertyCondition;
 import com.yggdrasil.labs.tracing.export.ExportDiagnostics;
 import com.yggdrasil.labs.tracing.export.SanitizingSpanExporter;
-import com.yggdrasil.labs.tracing.tracing.TraceObservationHandler;
-import com.yggdrasil.labs.tracing.tracing.TracingPipeline;
 
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
@@ -41,7 +42,7 @@ import io.opentelemetry.sdk.trace.samplers.Sampler;
             "org.springframework.boot.actuate.autoconfigure.tracing.MicrometerTracingAutoConfiguration",
             "org.springframework.boot.actuate.autoconfigure.tracing.NoopTracerAutoConfiguration"
         })
-@ConditionalOnProperty(prefix = "mimir.boot.tracing", name = "enabled", havingValue = "true")
+@ConditionalOnTracingProperty("mimir.boot.tracing.enabled")
 public class TracingPipelineAutoConfiguration {
     private static final Logger LOGGER =
             LoggerFactory.getLogger(TracingPipelineAutoConfiguration.class);
@@ -115,7 +116,7 @@ public class TracingPipelineAutoConfiguration {
         if (!reuseNativeHandlers) {
             registry.observationConfig().observationHandler(new TraceObservationHandler(tracer));
         }
-        boolean exportEnabled = environment.getProperty(EXPORT_PROPERTY, boolean.class, false);
+        boolean exportEnabled = TracingPropertyCondition.isEnabled(environment, EXPORT_PROPERTY);
         String providerOwner =
                 beans.containsBeanDefinition("mimirTracerProvider")
                         ? "mimir-managed"

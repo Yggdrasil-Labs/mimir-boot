@@ -9,6 +9,7 @@ import {
     addFinding,
     appendResult,
     createCheck,
+    createRunId,
     createRunReport,
     finalizeReport,
     writeReport,
@@ -90,7 +91,7 @@ export function parseArgs(argv) {
     if (options.bootstrapLog) options.bootstrapLog = absolute(options.bootstrapLog, '--bootstrap-log');
     if (!Number.isInteger(options.bootstrapDuration) || options.bootstrapDuration < 0) throw new Error('--bootstrap-duration 必须是非负整数');
     if (!options.tree) options.tree = options.source === 'worktree' ? 'worktree' : `${options.source}-tree`;
-    if (!options.runId) options.runId = `quality-${Date.now()}-${process.pid}`;
+    if (!options.runId) options.runId = createRunId('quality');
     return options;
 }
 
@@ -504,6 +505,7 @@ export function listPlan(options) {
 }
 
 async function runQualityInternal(options) {
+    const runStarted = performance.now();
     if (!options.reportDirectory) options.reportDirectory = await mkdtemp(path.join(tmpdir(), 'mimir-quality-'));
     if (!options.report) options.report = path.join(options.reportDirectory, 'quality-report.json');
     const report = await createRunReport({
@@ -582,7 +584,7 @@ async function runQualityInternal(options) {
     if (cancellationSignal) appendCancellation(report);
     finalizeReport(report);
     report.finishedAt = new Date().toISOString();
-    report.durationMs = Date.now() - Date.parse(report.startedAt);
+    report.durationMs = Math.max(0, Math.round(performance.now() - runStarted));
     await writeReport(options.report, report);
     return report;
 }

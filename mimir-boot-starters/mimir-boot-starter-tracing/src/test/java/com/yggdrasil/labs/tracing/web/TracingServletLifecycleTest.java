@@ -1013,7 +1013,7 @@ class TracingServletLifecycleTest {
                                                         ? null
                                                         : observation.openScope();
                                         var trace =
-                                                new com.yggdrasil.labs.tracing.tracing.TraceScope(
+                                                new com.yggdrasil.labs.tracing.core.TraceScope(
                                                         observed
                                                                 ? io.opentelemetry.context.Context
                                                                         .current()

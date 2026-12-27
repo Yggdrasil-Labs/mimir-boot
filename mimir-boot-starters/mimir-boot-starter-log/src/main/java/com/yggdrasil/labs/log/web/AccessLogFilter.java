@@ -132,24 +132,30 @@ public class AccessLogFilter implements Filter {
             return new AsyncListener() {
                 @Override
                 public void onComplete(AsyncEvent event) {
-                    safeTerminate(event, registrationGeneration, COMPLETED, "-");
+                    TerminalState terminal = resolveDeferredTerminalState();
+                    safeTerminate(
+                            event,
+                            registrationGeneration,
+                            terminal.outcome(),
+                            terminal.errorType());
                 }
 
                 @Override
                 public void onTimeout(AsyncEvent event) {
-                    safeTerminate(event, registrationGeneration, "TIMEOUT", "ASYNC_TIMEOUT");
+                    recordAsyncTerminal(
+                            registrationGeneration, new TerminalState("TIMEOUT", "ASYNC_TIMEOUT"));
                 }
 
                 @Override
                 public void onError(AsyncEvent event) {
                     Throwable failure = event.getThrowable();
-                    safeTerminate(
-                            event,
+                    recordAsyncTerminal(
                             registrationGeneration,
-                            ERROR,
-                            failure == null
-                                    ? "ASYNC_ERROR_WITHOUT_THROWABLE"
-                                    : failure.getClass().getName());
+                            new TerminalState(
+                                    ERROR,
+                                    failure == null
+                                            ? "ASYNC_ERROR_WITHOUT_THROWABLE"
+                                            : failure.getClass().getName()));
                 }
 
                 @Override
@@ -207,6 +213,16 @@ public class AccessLogFilter implements Filter {
                 LOGGER.debug("Failed to defer access log completion", e);
                 this.containerManaged = false;
             }
+        }
+
+        private void recordAsyncTerminal(int registrationGeneration, TerminalState terminal) {
+            LifecycleState current = state.get();
+            if (current.phase() == Phase.TERMINAL
+                    || (registrationGeneration >= 0
+                            && current.generation() != registrationGeneration)) {
+                return;
+            }
+            deferredTerminal.compareAndSet(null, terminal);
         }
 
         private TerminalState resolveDeferredTerminalState() {

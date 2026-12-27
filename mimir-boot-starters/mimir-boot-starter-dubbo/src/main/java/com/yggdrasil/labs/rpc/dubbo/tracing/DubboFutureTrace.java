@@ -67,11 +67,12 @@ public final class DubboFutureTrace implements AutoCloseable {
     }
 
     /** 在业务 Future 实际完成的线程提交终态并恢复原线程作用域。 */
+    // 作用域仅用于 try-with-resources 自动关闭。
     @SuppressWarnings("PMD.UnusedLocalVariable")
     public void finish(Throwable error) {
         DubboTraceCall claimed = call.get();
         if (claimed != null) {
-            try (var scope = claimed.openScope()) {
+            try (var scope = claimed.openScope(true)) {
                 claimed.finish(error);
             }
         }

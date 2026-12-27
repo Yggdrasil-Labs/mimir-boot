@@ -18,8 +18,7 @@ record FieldSnapshot(
         Map<String, String> mdc,
         Map<String, Object> attributes,
         List<ProcessingError> errors,
-        MaskRules maskRules,
-        boolean extended) {
+        MaskRules maskRules) {
 
     FieldSnapshot {
         mdc = Collections.unmodifiableMap(new LinkedHashMap<>(mdc));
@@ -67,7 +66,7 @@ record FieldSnapshot(
                 }
             }
         }
-        return new FieldSnapshot(mdc, attributes, errors, rules, false);
+        return new FieldSnapshot(mdc, attributes, errors, rules);
     }
 
     private static Map<String, String> captureMdc(

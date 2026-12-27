@@ -13,6 +13,7 @@ import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import com.yggdrasil.labs.common.constant.CommonConstants;
 import com.yggdrasil.labs.common.constant.HttpHeaderConstants;
+import com.yggdrasil.labs.common.util.MdcScope;
 import com.yggdrasil.labs.web.tracing.WebTraceIdentity;
 
 import lombok.extern.slf4j.Slf4j;
@@ -84,15 +85,16 @@ public class TraceInterceptor implements AsyncHandlerInterceptor {
 
         request.setAttribute(TRACE_ID_ATTRIBUTE, traceId);
         request.setAttribute(REQUEST_ID_ATTRIBUTE, requestId);
-        mdcStack(request)
-                .push(
-                        new MdcState(
-                                org.slf4j.MDC.get(TRACE_ID),
-                                org.slf4j.MDC.get(CommonConstants.REQUEST_ID)));
-        org.slf4j.MDC.put(TRACE_ID, traceId);
-        org.slf4j.MDC.put(CommonConstants.REQUEST_ID, requestId);
+        pushMdcScope(request, traceId, requestId);
 
         return true;
+    }
+
+    // 生命周期跨拦截器回调，由 afterCompletion/afterConcurrentHandlingStarted 弹出关闭。
+    @SuppressWarnings("PMD.CloseResource")
+    private void pushMdcScope(HttpServletRequest request, String traceId, String requestId) {
+        mdcStack(request)
+                .push(MdcScope.put(TRACE_ID, traceId, CommonConstants.REQUEST_ID, requestId));
     }
 
     /**
@@ -127,13 +129,11 @@ public class TraceInterceptor implements AsyncHandlerInterceptor {
     }
 
     private void restorePreviousMdcState(HttpServletRequest request) {
-        Deque<MdcState> stack = mdcStackOrNull(request);
+        Deque<MdcScope> stack = mdcStackOrNull(request);
         if (stack == null || stack.isEmpty()) {
             return;
         }
-        MdcState previous = stack.pop();
-        restoreMdcValue(TRACE_ID, previous.traceId());
-        restoreMdcValue(CommonConstants.REQUEST_ID, previous.requestId());
+        stack.pop().close();
         if (stack.isEmpty()) {
             request.removeAttribute(MDC_STACK_ATTRIBUTE);
         }
@@ -181,8 +181,8 @@ public class TraceInterceptor implements AsyncHandlerInterceptor {
     }
 
     @SuppressWarnings("unchecked")
-    private Deque<MdcState> mdcStack(HttpServletRequest request) {
-        Deque<MdcState> stack = mdcStackOrNull(request);
+    private Deque<MdcScope> mdcStack(HttpServletRequest request) {
+        Deque<MdcScope> stack = mdcStackOrNull(request);
         if (stack == null) {
             stack = new ArrayDeque<>();
             request.setAttribute(MDC_STACK_ATTRIBUTE, stack);
@@ -191,17 +191,7 @@ public class TraceInterceptor implements AsyncHandlerInterceptor {
     }
 
     @SuppressWarnings("unchecked")
-    private Deque<MdcState> mdcStackOrNull(HttpServletRequest request) {
-        return (Deque<MdcState>) request.getAttribute(MDC_STACK_ATTRIBUTE);
+    private Deque<MdcScope> mdcStackOrNull(HttpServletRequest request) {
+        return (Deque<MdcScope>) request.getAttribute(MDC_STACK_ATTRIBUTE);
     }
-
-    private void restoreMdcValue(String key, String previousValue) {
-        if (previousValue == null) {
-            org.slf4j.MDC.remove(key);
-        } else {
-            org.slf4j.MDC.put(key, previousValue);
-        }
-    }
-
-    private record MdcState(String traceId, String requestId) {}
 }

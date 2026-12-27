@@ -35,20 +35,15 @@ public class ConfigDecryptProcessor {
 
     private final NacosEncryptProperties properties;
     private final Pattern encryptMarkerPattern;
-    private final Pattern encryptPattern;
 
     public ConfigDecryptProcessor(NacosEncryptProperties properties) {
         this.properties = properties;
-        // 匹配 ENC(encrypted_value) 格式，支持大小写
+        // 匹配 ENC(encrypted_value) 起始标记，支持大小写
         String prefix = properties.getPrefix();
         if (prefix == null || prefix.isBlank()) {
             throw new IllegalArgumentException("Nacos 加密前缀不能为空");
         }
         this.encryptMarkerPattern = Pattern.compile("(?i)" + Pattern.quote(prefix) + "\\(");
-        this.encryptPattern =
-                Pattern.compile(
-                        "(?i)" + Pattern.quote(prefix) + "\\(" + "([^)]+)" + "\\)",
-                        Pattern.CASE_INSENSITIVE);
     }
 
     /**
@@ -202,18 +197,25 @@ public class ConfigDecryptProcessor {
         }
 
         try {
-            Matcher matcher = encryptPattern.matcher(value);
-            StringBuffer decryptedValue = new StringBuffer();
-            boolean found = false;
-            while (matcher.find()) {
-                found = true;
-                String decrypted = ConfigCryptoUtils.decrypt(matcher.group(1), key);
-                matcher.appendReplacement(decryptedValue, Matcher.quoteReplacement(decrypted));
+            Matcher markerMatcher = encryptMarkerPattern.matcher(value);
+            StringBuilder decryptedValue = new StringBuilder(value.length());
+            int cursor = 0;
+            while (markerMatcher.find(cursor)) {
+                int markerStart = markerMatcher.start();
+                int contentStart = markerMatcher.end();
+                int closeIndex = value.indexOf(')', contentStart);
+                if (closeIndex < 0) {
+                    throw new IllegalArgumentException("加密配置缺少闭合括号");
+                }
+                String cipherText = value.substring(contentStart, closeIndex);
+                if (cipherText.isEmpty()) {
+                    throw new IllegalArgumentException("加密配置内容不能为空");
+                }
+                decryptedValue.append(value, cursor, markerStart);
+                decryptedValue.append(ConfigCryptoUtils.decrypt(cipherText, key));
+                cursor = closeIndex + 1;
             }
-            if (!found) {
-                throw new IllegalArgumentException("加密配置格式不合法");
-            }
-            matcher.appendTail(decryptedValue);
+            decryptedValue.append(value, cursor, value.length());
             return decryptedValue.toString();
         } catch (Exception e) {
             LOGGER.error("解密 Nacos 配置项失败: {}", propertyName);

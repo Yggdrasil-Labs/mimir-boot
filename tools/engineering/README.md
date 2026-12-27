@@ -60,7 +60,7 @@ compiler 源码过滤、自定义源码根、跳过主编译及 `proc:only` 会�
 
 Java 门禁的所有 Maven 子进程（版本、effective model、构建、Sonar 及独立 `generateExpected`）固定设置 `MAVEN_SKIP_RC=1`，禁用系统和用户 mavenrc 加载；父环境的其他输入仍按上述规则验证。该设置仅作用于门禁子进程，不改变用户手动运行 `mvnw` 的行为。
 
-`java-build-model.mjs` 与报告核验器承担跨模块、跨版本的构建范围和报告完整性检查，长期由 Java 子检查与 full 复用。修改后按影响范围运行实际 Java 子检查或 full，临时专项探针不进入工具目录。
+`java-build-model.mjs` 与报告核验器承担跨模块、跨版本的构建范围和报告完整性检查，长期由 Java 子检查与 full 复用。`quality`、`java`、`build-model`、`consumer`、`signing` 通过共享的 `scripts/lib/worktree-lock.sh` 对同一工作树获取同一把 `flock` 互斥锁（内部子调用自动重入），防止并发清理或覆盖 `target/` 产物。`fixture-consumer.mjs` 直接从 `mimir-boot-starters/pom.xml` 读取 Starter 列表作为唯一事实源，并按制品身份为 `mimir-boot-starter-test` 分配 `test` scope。修改后按影响范围运行实际 Java 子检查或 full，临时专项探针不进入工具目录。
 
 PMD 与 CPD 要求有主源码或测试源码的 JAR 模块在 `ci` 下严格运行独立坐标 `mimir-boot-code-quality` 的四个 execution：`pmd`/`check`、`test-pmd`/`test-check`、`cpd`/`cpd-check` 和 `test-cpd`/`test-cpd-check`。四次执行必须唯一绑定 `verify`，有效配置逐项匹配 Parent 白名单：主源码 PMD 与 CPD 的 `includeTests=false`，测试 PMD 与 CPD 的 `includeTests=true`；PMD 分别使用唯一的 main/test 规则入口，测试 CPD 的最低重复片段为 100 tokens；拒绝参数差异、跳过和放宽阈值。插件版本须与当前规则制品一致，官方 PMD 实现须与描述符来源版本配对。XML 位于各模块的 `target/mimir-quality/pmd.xml`、`target/mimir-quality/tests/pmd.xml`、`target/mimir-quality/cpd.xml` 和 `target/mimir-quality/tests/cpd.xml`；仅登记有对应源码的报告，测试报告及 PMD 缓存、规则复制目录与主源码隔离。它们与测试和覆盖率产物一起清理并绑定本轮 SHA-256；缺失、摘要变化、违规、处理或配置错误均阻断，两份 PMD 统一汇总为 `java-pmd`，两份 CPD 统一汇总为 `java-cpd`。纯 POM 和无 Java 源码的资源 JAR 明确豁免这两项检查。
 
@@ -77,7 +77,7 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 | `docs --root <绝对仓库路径> --mode full --self-test` | 文档检查与工具自检 |
 | `java` | Maven 构建及测试、覆盖率报告核验 |
 | `build-model` | 所有 Reactor 模块默认场景与 `-Pmaven-central -Dgpg.skip=false` 发布场景的签名开关 |
-| `contracts` | 发布工作流、制品布局和本地 HTTP 故障场景 |
+| `contracts` | 工程准入结构、Node 内部函数引用与单调时钟、Starter 清单与架构测试、BOM 兼容与配对、Dependabot 的 Maven 忽略坐标、PMD 规则文档一致性、生产抑制理由、发布工作流、制品布局和本地 HTTP 故障场景 |
 | `consumer` | 隔离发布及下游 Parent/BOM 消费者验收 |
 | `signing --preheat` | 隔离缓存、一次性 GPG 密钥的签名验收 |
 | `public <x.y.z>` | 验证 Maven Central 根 POM、starter-web 与规则资源制品的公开 POM 坐标和 JAR |
@@ -86,6 +86,12 @@ JVM 输入检查同时拒绝 `pmd.*`、`cpd.*` 及描述符的无前缀质量属
 `public` 默认总时限为 1200 秒、重试间隔为 30 秒，分别通过 `MIMIR_PUBLIC_VERIFY_TIMEOUT_SECONDS` 和 `MIMIR_PUBLIC_VERIFY_INTERVAL_SECONDS` 调整。总时限包括下载、制品校验与重试等待；显式设置 `MIMIR_PUBLIC_VERIFY_ATTEMPTS` 时额外限制尝试次数。404、408、429、5xx 和临时网络故障可重试，其他 HTTP 错误、POM 解析或坐标校验失败、JAR 目录不可读均立即失败。JAR 检查使用 `jar tf`，只验证归档目录可读，不校验全部条目内容或签名。日志包含制品 URL、HTTP 状态和累计耗时。
 
 ## 实现与产物
+
+`contracts` 复用 Acorn 语法树，通过 `eslint-scope` 检查 `src/**/*.mjs` 中的函数声明，以及声明初始化或通过 `=` 直接赋给变量的函数表达式和箭头函数，包括 `import()` 的 options 内的代码。内部函数需要在自身定义之外有读取引用，或其赋值结果被返回、传参等使用；允许回调、闭包和导出。同名遮蔽、属性名、仅赋值或仅自递归不算使用。检查不推断跨模块调用、赋值时序、互相递归的可达性或动态执行的代码。
+
+文档检查、Java 检查和质量调度统一用 `src/quality/results.mjs` 的 `createRunId` 生成默认运行 ID，保留调用方传入的 ID。日历时间可以用于标识和展示，耗时和截止时间使用 `node:perf_hooks` 的 `performance.now()`。`contracts` 用 Acorn 检查 `src/**/*.mjs` 中直接包含 `Date.now()` 的数值加减，识别括号、跨行、模板插值和明确的字符串拼接，不追踪跨语句赋值或推断变量类型。
+
+修改 Maven 依赖或插件后，用 `contracts` 核对 `.github/dependabot.yml` 中 Maven `ignore` 的精确坐标。检查读取 Reactor 源码 POM 中直接声明或管理的依赖和插件，包括 profile 中的声明，不展开上游 BOM 或解析坐标中的属性占位符。仅由上游 BOM 管理的坐标不保留精确忽略项。通配符、更新分组和其他生态的规则不参与此项校验。
 
 - `src/docs/`：文档规则；`config/policy.json` 是 quick/full 共用的文档策略。
 - `src/quality/`：统一调度、Java 有效构建模型与报告核验、结构化结果。构建清单区分成功产物与失败诊断；清理失败或构建中断不能复用旧成功记录。

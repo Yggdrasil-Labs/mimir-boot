@@ -3,6 +3,10 @@ package com.yggdrasil.labs.mybatis.config;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 
 import com.baomidou.mybatisplus.extension.plugins.inner.InnerInterceptor;
@@ -16,6 +20,58 @@ import com.yggdrasil.labs.test.base.BaseUnitTest;
  * @since 1.0.0
  */
 class MybatisPlusLoggingConfigurationTest extends BaseUnitTest {
+
+    private final ApplicationContextRunner runner =
+            new ApplicationContextRunner()
+                    .withConfiguration(
+                            AutoConfigurations.of(MybatisPlusLoggingConfiguration.class));
+
+    @ParameterizedTest
+    @CsvSource({
+        "true,true",
+        "on,true",
+        "yes,true",
+        "1,true",
+        "false,false",
+        "off,false",
+        "no,false",
+        "0,false"
+    })
+    void jsonSqlRegistrationMatchesBoundProperty(String value, boolean enabled) {
+        runner.withPropertyValues("mimir.boot.mybatis.enable-json-sql-log=" + value)
+                .run(
+                        context -> {
+                            assertNull(context.getStartupFailure());
+                            assertEquals(
+                                    enabled,
+                                    context.getBean(MybatisProperties.class).getEnableJsonSqlLog());
+                            if (enabled) {
+                                assertInstanceOf(
+                                        JsonSqlLogInnerInterceptor.class,
+                                        context.getBean(InnerInterceptor.class));
+                            } else {
+                                assertTrue(
+                                        context.getBeansOfType(InnerInterceptor.class).isEmpty());
+                            }
+                        });
+    }
+
+    @Test
+    void emptyValueDoesNotActivateJsonSqlLogInDev() {
+        runner.withPropertyValues(
+                        "spring.profiles.active=dev", "mimir.boot.mybatis.enable-json-sql-log=")
+                .run(
+                        context -> {
+                            assertNull(context.getStartupFailure());
+                            assertTrue(context.getBeansOfType(InnerInterceptor.class).isEmpty());
+                        });
+    }
+
+    @Test
+    void invalidJsonSqlLogSwitchFailsAtStartup() {
+        runner.withPropertyValues("mimir.boot.mybatis.enable-json-sql-log=invalid")
+                .run(context -> assertNotNull(context.getStartupFailure()));
+    }
 
     @Test
     void jsonSqlLogInnerInterceptor_with_null_enableJson_in_dev_environment() {

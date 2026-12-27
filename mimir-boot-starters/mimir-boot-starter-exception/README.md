@@ -272,6 +272,8 @@ public R<UserVO> getUser(@Valid @ModelAttribute GetUserRequest request) {
 
 ### 4. 缺少请求参数异常
 
+缺少请求参数、缺少请求头、路径变量转换为空或参数类型不匹配时，错误提示保留声明名称中的中文，移除控制字符和换行分隔符，不回显拒绝值。日志仍按日志清理规则单独处理。
+
 #### MissingServletRequestParameterException
 
 - **HTTP 状态码**：400
@@ -422,7 +424,8 @@ spring:
 | `ConstraintViolationException`（确认是输入） | 400 | `PARAM_INVALID` |
 | `ConstraintViolationException`（返回值、混合或无法确认来源） | 500 | `SYSTEM_ERROR` |
 | `MissingRequestHeaderException` | 400 | `PARAM_MISSING` |
-| `MissingPathVariableException` | 500 | `SYSTEM_ERROR` |
+| `MissingPathVariableException`（转换后为空，`missingAfterConversion=true`） | 400 | `PARAM_INVALID` |
+| `MissingPathVariableException`（模板未声明，`missingAfterConversion=false`） | 500 | `SYSTEM_ERROR` |
 | 其余 `ServletRequestBindingException`（参数条件不匹配、缺少 Cookie、缺少矩阵变量等） | 400 | `PARAM_INVALID` |
 | `HttpMediaTypeNotAcceptableException` | 406 | `OPERATION_NOT_ALLOWED` |
 | `HttpMediaTypeNotSupportedException` | 415 | `OPERATION_NOT_ALLOWED` |

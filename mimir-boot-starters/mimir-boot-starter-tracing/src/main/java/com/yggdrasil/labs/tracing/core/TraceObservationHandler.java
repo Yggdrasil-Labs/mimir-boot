@@ -1,4 +1,4 @@
-package com.yggdrasil.labs.tracing.tracing;
+package com.yggdrasil.labs.tracing.core;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -120,6 +120,7 @@ public final class TraceObservationHandler implements ObservationHandler<Observa
         closeOutOfOrder(context);
     }
 
+    // 按观察上下文实例身份遍历作用域栈，避免误匹配同名上下文。
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static boolean containsContext(ScopeEntry start, Observation.Context target) {
         for (ScopeEntry cursor = start; cursor != null; cursor = cursor.previous()) {
@@ -130,6 +131,7 @@ public final class TraceObservationHandler implements ObservationHandler<Observa
         return false;
     }
 
+    // 按观察上下文实例身份退栈，并将重建后的 TraceScope 交回栈顶管理生命周期。
     @SuppressWarnings({"PMD.CompareObjectsWithEquals", "PMD.CloseResource"})
     private void closeOutOfOrder(Observation.Context target) {
         // 先按 LIFO 逆序卸载至目标层，再基于最新线程上下文重建上方仍活跃的作用域，防止恢复链指向已关闭节点。

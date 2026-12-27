@@ -124,7 +124,9 @@ Parent 内置 `jdk-annotation-processing` profile：Maven 运行在 JDK 21 及�
 
 ### 插件版本覆盖
 
-Clean、Resources、Install 插件版本已接入 Parent 管理（3.4.0、3.3.1、3.1.1）。这会替换 Maven 自带的默认版本（例如 Maven 3.10 自带 Resources 3.5.0），属于可观察的默认值变化。需要其他版本时覆盖同名属性：
+Parent 按 Maven 3.8 的消费者基线选择插件版本。仓库的 Wrapper 升级只改变本仓库的构建环境。根 POM 和 Parent 可分别管理 Source、Flatten 和 Sonar 插件版本。升级 Parent 时需用 Maven 3.8 验证继承发布 POM 的项目能执行 `clean verify`，并核对按需调用的插件所要求的最低 Maven 版本。
+
+Clean、Resources、Install 插件版本由 Parent 管理，会替换 Maven 自带的默认版本。需要其他版本时覆盖同名属性：
 
 ```xml
 <properties>
