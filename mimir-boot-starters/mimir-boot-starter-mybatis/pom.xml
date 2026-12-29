@@ -11,7 +11,7 @@
     <artifactId>mimir-boot-starter-mybatis</artifactId>
     <packaging>jar</packaging>
 
-    <name>Mimir Boot Starter Mybatis</name>
+    <name>Mimir Boot Starter MyBatis</name>
     <description>Mimir Boot MyBatis 启动器，基于 MyBatis-Plus 提供分页拦截器、审计字段自动填充、字段加解密和 SQL 日志结构化输出</description>
     <url>https://github.com/Yggdrasil-Labs/mimir-boot</url>
 

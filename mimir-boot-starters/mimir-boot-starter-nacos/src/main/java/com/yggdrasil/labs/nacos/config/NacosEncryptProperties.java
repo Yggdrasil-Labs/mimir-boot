@@ -1,6 +1,7 @@
 package com.yggdrasil.labs.nacos.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
 
 /**
  * Nacos 配置加密属性
@@ -28,11 +29,7 @@ public class NacosEncryptProperties {
     /** 加密密钥（Base64编码），用于解密配置值 */
     private String key;
 
-    /**
-     * 加密算法。
-     *
-     * @deprecated 应用配置固定使用 AES-GCM；旧 AES 密文只能在离线迁移工具中显式读取。
-     */
+    /** 已弃用的加密算法配置（应用配置固定为 AES/GCM/NoPadding）。 */
     @Deprecated(since = "2.1.1", forRemoval = false)
     private String algorithm = "AES/GCM/NoPadding";
 
@@ -55,10 +52,27 @@ public class NacosEncryptProperties {
         this.key = key;
     }
 
+    /**
+     * 获取已弃用的加密算法配置。
+     *
+     * @return 算法名称
+     * @deprecated 应用配置固定使用 AES/GCM/NoPadding，配置其他值会导致启动或刷新失败；旧 AES 密文仅支持离线迁移工具显式读取。
+     */
+    @Deprecated(since = "2.1.1", forRemoval = false)
+    @DeprecatedConfigurationProperty(
+            reason = "应用配置固定使用 AES/GCM/NoPadding，配置其他值会导致启动或刷新失败；旧 AES 密文仅支持离线迁移工具显式读取。",
+            since = "2.1.1")
     public String getAlgorithm() {
         return algorithm;
     }
 
+    /**
+     * 设置已弃用的加密算法配置。
+     *
+     * @param algorithm 算法名称
+     * @deprecated 应用配置固定使用 AES/GCM/NoPadding，配置其他值会导致启动或刷新失败。
+     */
+    @Deprecated(since = "2.1.1", forRemoval = false)
     public void setAlgorithm(String algorithm) {
         this.algorithm = algorithm;
     }

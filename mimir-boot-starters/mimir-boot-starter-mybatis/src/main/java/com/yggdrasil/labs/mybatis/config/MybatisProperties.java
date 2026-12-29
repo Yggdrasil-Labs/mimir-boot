@@ -17,10 +17,10 @@ public class MybatisProperties {
     /** 默认 Mapper 扫描包 */
     public static final String DEFAULT_MAPPER_PACKAGE = "com.yggdrasil.labs.**.mapper";
 
-    /** Mapper 扫描包，支持多个 */
+    /** 附加 Mapper 扫描包，支持多个；与默认包 com.yggdrasil.labs.**.mapper 及自动探测的 *.mapper 包合并去重 */
     private List<String> mapperPackages = new ArrayList<>();
 
-    /** 是否启用 JSON 结构化 SQL 日志拦截器 */
+    /** 是否启用 JSON 结构化 SQL 日志拦截器；未配置时在 dev/local/development/test profile 默认开启，其余环境默认关闭 */
     private Boolean enableJsonSqlLog;
 
     /** 是否启用字段加解密功能，默认 false */
@@ -44,9 +44,10 @@ public class MybatisProperties {
     }
 
     /**
-     * 获取最终的 Mapper 扫描包列表（包含默认包和用户配置的包）。 默认包始终包含，用户配置的包会追加到列表中。
+     * 获取最终的 Mapper 扫描包列表（包含默认包、用户配置的包及自动探测的包）。默认包始终包含，其余包会追加并去重。
      *
      * @return 最终的扫描包列表，用逗号分隔的字符串
+     * @deprecated 请改用 {@link #getEffectiveMapperPackages()}
      */
     @Deprecated(since = "2.2.1", forRemoval = false)
     public String getFinalMapperPackages() {

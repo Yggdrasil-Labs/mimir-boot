@@ -98,7 +98,7 @@ public class NacosEncryptUtil {
      * 将加密值包装为自定义前缀格式，如 ENC(encrypted_value)
      *
      * @param encryptedValue 加密后的值
-     * @param prefix 前缀，默认 ENC
+     * @param prefix 自定义前缀（按原值拼接，不自动回退 ENC；需默认 ENC 前缀请调用 {@link #wrapWithEnc(String)}）
      * @return prefix(encrypted_value) 格式的字符串
      */
     public static String wrapWithEnc(String encryptedValue, String prefix) {

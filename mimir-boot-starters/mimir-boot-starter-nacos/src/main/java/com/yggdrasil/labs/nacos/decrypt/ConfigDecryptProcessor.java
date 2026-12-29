@@ -72,7 +72,10 @@ public class ConfigDecryptProcessor {
         }
         try {
             ConfigCryptoUtils.validateKey(key);
-            ConfigCryptoUtils.validateConfiguredAlgorithm(properties.getAlgorithm());
+            // 校验已弃用 algorithm 配置，对非 AES-GCM 值快速失败。
+            @SuppressWarnings("deprecation")
+            String configuredAlgorithm = properties.getAlgorithm();
+            ConfigCryptoUtils.validateConfiguredAlgorithm(configuredAlgorithm);
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("Nacos 加密配置校验失败", e);
         }

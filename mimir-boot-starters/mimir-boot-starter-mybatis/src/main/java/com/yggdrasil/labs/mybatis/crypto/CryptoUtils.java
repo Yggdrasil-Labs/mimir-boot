@@ -14,10 +14,17 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.util.StringUtils;
 
 /**
- * 简单的对称加解密工具（AES）。
+ * 字段加解密工具（AES-GCM）。
  *
- * <p>说明：采用 AES/GCM/NoPadding，并使用随机 12 字节 IV，密文按如下格式编码： Base64( IV(12 bytes) || CIPHERTEXT )。GCM
- * 认证标签包含在 CIPHERTEXT 中。
+ * <p>采用 {@code AES/GCM/NoPadding} 与随机 12 字节 IV（128 位认证标签），支持两种密文格式：
+ *
+ * <ul>
+ *   <li>v1 兼容格式：{@code Base64(IV(12 bytes) || CIPHERTEXT)}
+ *   <li>v2 应用级 AAD 格式：{@code "v2:" + Base64(IV(12 bytes) || CIPHERTEXT)}，AAD 绑定为 {@code
+ *       "mimir-boot:v2:application:<context>"}
+ * </ul>
+ *
+ * <p>加解密支持 128/192/256 位 Base64 AES 密钥。
  */
 public class CryptoUtils {
 
@@ -35,7 +42,7 @@ public class CryptoUtils {
         throw new IllegalStateException("Utility class");
     }
 
-    /** 生成随机的 Base64 AES 密钥。 */
+    /** 生成随机的 128 位 Base64 AES 密钥。 */
     public static String generateKey() {
         try {
             KeyGenerator keyGenerator = KeyGenerator.getInstance(ALGORITHM);

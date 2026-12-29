@@ -20,9 +20,10 @@
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-starter-nacos</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 **注意**：需要同时引入 `spring-cloud-starter-alibaba-nacos-config` 依赖（已自动传递）。
 
@@ -30,20 +31,23 @@
 
 #### 1. Nacos 配置中心配置
 
-在 `bootstrap.yml` 或 `application.yml` 中配置 Nacos：
+在 Spring Boot 3.3 默认 ConfigData 模式下，在 `application.yml` 中配置 Nacos 连接与 `spring.config.import`：
 
 ```yaml
 spring:
   application:
     name: your-application-name
+  config:
+    import: optional:nacos:${spring.application.name}.yaml?refreshEnabled=true
   cloud:
     nacos:
       config:
         server-addr: 127.0.0.1:8848
-        file-extension: yaml
         namespace: dev
         group: DEFAULT_GROUP
 ```
+
+> **注意**：本模块默认不引入 `spring-cloud-starter-bootstrap`，仅将配置写入 `bootstrap.yml` 默认不会被读取；若应用自行开启 legacy bootstrap，本 Starter 提供的默认 ConfigData 刷新源清理增强（`NacosRefreshAutoConfiguration`）会自动退让。
 
 #### 2. 配置加密密钥
 
@@ -76,9 +80,9 @@ redis:
   password: ENC(zzzzzzzz)        # 加密的 Redis 密码
 ```
 
-应用启动时会自动检测并解密所有符合已配置加密前缀（默认 `ENC`）格式的配置值。
+应用启动时会自动检测并解密所有符合已配置加密前缀（默认 `ENC`）格式的配置值，支持整值加密以及同一属性值内多段内联 `ENC(...)` 片段拼接解密（例如 JDBC URL 或复合连接串中的内联密文）。
 
-只有显式绑定 `mimir.boot.nacos.encrypt` 或兼容的 `mimir.nacos.encrypt` 配置前缀时才会扫描配置；没有绑定前缀时，普通配置中的匹配前缀文本不会触发密钥校验。
+只有显式绑定 `mimir.boot.nacos.encrypt` 或兼容的 `mimir.nacos.encrypt` 配置前缀时才会扫描配置；没有绑定前缀时，普通配置中的匹配前缀文本不会触发密钥校验。当加密功能激活时，空白 `prefix`、属性值中未闭合的 `ENC(...` 或空密文 `ENC()` 均会在启动或配置刷新阶段快速失败，不静默保留原串。
 
 ## 核心功能
 
@@ -266,71 +270,48 @@ mimir:
 | `enabled` | Boolean | `true` | 否 | 是否启用配置加密脱敏功能 |
 | `key` | String | - | 有加密值时是 | Base64 编码的加密密钥，用于解密配置值 |
 | `algorithm` | String | `AES/GCM/NoPadding` | 否 | 已弃用；应用配置仅支持 AES-GCM |
-| `prefix` | String | `ENC` | 否 | 加密配置值的前缀，格式为 `prefix(encrypted_value)` |
+| `prefix` | String | `ENC` | 否 | 加密配置值的前缀，格式为 `prefix(encrypted_value)`；启用解密时不能为空白，未闭合或空密文片段会快速失败 |
 
 ## 使用示例
 
 ### 完整示例
 
-#### 1. 生成密钥并配置
+#### 1. 离线生成密钥并加密敏感配置
 
-```java
-import com.yggdrasil.labs.nacos.util.NacosEncryptUtil;
-
-public class KeyGenerator {
-    public static void main(String[] args) {
-        // 生成密钥
-        String key = NacosEncryptUtil.generateKey();
-        System.out.println("请将此密钥配置到 application.yml:");
-        System.out.println("mimir.boot.nacos.encrypt.key: " + key);
-    }
-}
-```
-
-#### 2. 加密敏感配置
+使用 `NacosEncryptUtil`（API 说明见[3. 加密工具类](#3-加密工具类)）生成密钥并加密待写入 Nacos 的敏感项：
 
 ```java
 import com.yggdrasil.labs.nacos.util.NacosEncryptUtil;
 
 public class ConfigEncryptor {
     public static void main(String[] args) {
-        String key = "YOUR_BASE64_KEY";  // 从配置文件中读取
-        
-        // 加密数据库密码
-        String dbPassword = "MySecret123!";
-        String encrypted = NacosEncryptUtil.encrypt(dbPassword, key);
-        String encValue = NacosEncryptUtil.wrapWithEnc(encrypted);
-        System.out.println("Nacos 配置值: " + encValue);
-        // 输出: ENC(encrypted_base64_string)
+        String key = NacosEncryptUtil.generateKey();
+        System.out.println("mimir.boot.nacos.encrypt.key: " + key);
+
+        String encrypted = NacosEncryptUtil.encrypt("MySecret123!", key);
+        System.out.println("Nacos 配置值: " + NacosEncryptUtil.wrapWithEnc(encrypted));
     }
 }
 ```
 
-#### 3. 在 Nacos 中配置
+#### 2. 在 Nacos 中混合配置明文与密文
 
-登录 Nacos 控制台，创建或编辑配置文件（如 `application-dev.yaml`）：
+登录 Nacos 控制台，仅对密码、Token 等敏感配置写入 `ENC(...)`，非敏感配置保持明文即可：
 
 ```yaml
-# 数据库配置
 spring:
   datasource:
     url: jdbc:mysql://localhost:3306/mydb
     username: root
-    password: ENC(encrypted_password_here)  # 加密后的密码
+    password: ENC(encrypted_password_here)
 
-# API 配置
 app:
   api:
+    base-url: https://api.example.com
     secret-key: ENC(encrypted_secret_key_here)
-    access-token: ENC(encrypted_token_here)
-
-# 其他敏感配置
-payment:
-  merchant-id: ENC(encrypted_merchant_id)
-  api-key: ENC(encrypted_api_key)
 ```
 
-#### 4. 应用中使用
+#### 3. 应用中读取解密结果
 
 ```java
 import org.springframework.beans.factory.annotation.Value;
@@ -338,41 +319,16 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class DatabaseConfig {
-    
+
     @Value("${spring.datasource.password}")
-    private String dbPassword;  // 自动解密后的值
-    
-    @Value("${app.api.secret-key}")
-    private String apiSecretKey;  // 自动解密后的值
-    
-    public void connect() {
-        // dbPassword 和 apiSecretKey 已经是解密后的明文
-        System.out.println("数据库密码: " + dbPassword);
-    }
-}
-```
+    private String dbPassword;  // 自动解密后的明文
 
-### 配置刷新示例
-
-```java
-import org.springframework.cloud.context.config.annotation.RefreshScope;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-
-@Component
-@RefreshScope  // 启用配置刷新
-public class DynamicConfig {
-    
     @Value("${app.api.secret-key}")
     private String apiSecretKey;
-    
-    public String getApiSecretKey() {
-        // 配置刷新时，如果 Nacos 中的值更新了，
-        // 会自动重新解密并更新此值
-        return apiSecretKey;
-    }
 }
 ```
+
+需要响应运行期配置变更时，在消费 Bean 上使用 `@RefreshScope`（含删除属性重建语义与示例，详见[2. 配置动态刷新支持](#2-配置动态刷新支持)）。
 
 ## 最佳实践
 
@@ -396,71 +352,29 @@ mimir:
         key: ${NACOS_ENCRYPT_KEY}  # 从环境变量读取
 ```
 
-或者使用密钥管理服务（如 Vault、KMS）：
-
-```java
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-
-@Configuration
-public class NacosEncryptConfig {
-    
-    @Bean
-    public NacosEncryptProperties nacosEncryptProperties(
-            @Value("${vault.nacos.encrypt.key}") String key) {
-        NacosEncryptProperties properties = new NacosEncryptProperties();
-        properties.setKey(key);  // 从密钥管理服务获取
-        return properties;
-    }
-}
-```
-
-### 2. 密钥生成
-
-使用工具类生成密钥，并妥善保存：
-
-```java
-import com.yggdrasil.labs.nacos.util.NacosEncryptUtil;
-import java.util.Base64;
-
-public class SecureKeyGenerator {
-    public static void main(String[] args) {
-        // 生成密钥
-        String key = NacosEncryptUtil.generateKey();
-        
-        // 保存到密钥管理服务或安全存储
-        System.out.println("生成的密钥（Base64）: " + key);
-        
-        // 注意：生产环境请使用密钥管理服务，不要硬编码
-    }
-}
-```
-
-### 3. 配置加密流程
-
-1. **生成密钥**：使用 `NacosEncryptUtil.generateKey()` 生成密钥
-2. **配置密钥**：将密钥配置到应用配置中（建议使用环境变量）
-3. **加密敏感值**：使用 `NacosEncryptUtil.encrypt()` 加密敏感配置
-4. **配置到 Nacos**：将 `ENC(encrypted_value)` 格式的值配置到 Nacos
-5. **应用自动解密**：应用启动时自动解密配置值
-
-### 4. 混合使用加密和非加密配置
+或者使用密钥管理服务（如 Vault、KMS），通过 Spring Cloud `ConfigData`（`spring.config.import`）或早于 `NacosEncryptEnvironmentPostProcessor` 执行的 `EnvironmentPostProcessor` 在配置解密前将密钥注入 Spring `Environment` 的 `mimir.boot.nacos.encrypt.key`：
 
 ```yaml
-# Nacos 配置示例
-database:
-  host: localhost              # 非敏感配置，不需要加密
-  port: 3306                  # 非敏感配置，不需要加密
-  username: root              # 非敏感配置，不需要加密
-  password: ENC(xxxxxx)       # 敏感配置，使用加密
-
-api:
-  base-url: https://api.example.com  # 非敏感配置
-  secret-key: ENC(yyyyyy)            # 敏感配置，使用加密
+# 示例：通过 Vault ConfigData 导入密钥并引用，使 Environment 阶段即可读取
+spring:
+  config:
+    import: optional:vault://
+mimir:
+  boot:
+    nacos:
+      encrypt:
+        key: ${vault.nacos.encrypt.key}
 ```
 
-### 5. 不同环境使用不同密钥
+> **注意**：配置解密在 `ApplicationContext` 刷新前由 `EnvironmentPostProcessor` 执行，且运行期刷新也直接通过 `Environment` 绑定配置；不要通过声明 `@Bean NacosEncryptProperties` 注入密钥，否则既会被启动与刷新阶段的解密器忽略，也会与自动配置的 `@EnableConfigurationProperties(NacosEncryptProperties.class)` 产生同类型 Bean 冲突。
+
+### 2. 密钥生成与配置流程
+
+1. **生成并妥善保存密钥**：通过 `NacosEncryptUtil.generateKey()` 离线生成 Base64 AES 密钥（详见[3. 加密工具类](#3-加密工具类)），写入环境变量或密钥管理服务，切勿硬编码进代码或仓库配置。
+2. **仅加密敏感项**：通过 `NacosEncryptUtil.encrypt(...)` + `wrapWithEnc(...)` 加密密码、Secret、Token 等敏感值写入 Nacos，普通地址、端口等非敏感项保持明文即可。
+3. **启动与刷新自动解密**：应用通过 `mimir.boot.nacos.encrypt.key` 绑定密钥后，启动与配置刷新均自动解密。
+
+### 3. 不同环境使用不同密钥
 
 ```yaml
 # application-dev.yml
@@ -482,40 +396,40 @@ mimir:
 
 ### 问题1：配置未解密
 
-**症状**：配置值仍然是 `ENC(...)` 格式，未自动解密
+**症状**：配置值原样保留为 `ENC(...)` 格式，且应用启动未报错
 
 **可能原因**：
 
-1. 未配置加密密钥或密钥配置错误
-2. 功能被禁用（`mimir.boot.nacos.encrypt.enabled: false`）
-3. 配置值格式不正确
+1. `Environment` 中未绑定任何 `mimir.boot.nacos.encrypt.*`（或兼容旧前缀 `mimir.nacos.encrypt.*`）属性，解密扫描器按默认约定跳过扫描
+2. 功能被显式禁用（`mimir.boot.nacos.encrypt.enabled: false`）
+3. 配置值缺少左括号（如 `ENC xxx`）或前缀与 `mimir.boot.nacos.encrypt.prefix` 配置不匹配
 
 **解决方案**：
 
 ```yaml
-# 检查配置
+# 确保显式绑定前缀并启用解密
 mimir:
   boot:
     nacos:
       encrypt:
-        enabled: true      # 确保已启用
-        key: YOUR_KEY      # 确保密钥正确配置
+        enabled: true
+        key: ${NACOS_ENCRYPT_KEY}
 
 # 检查配置值格式（Nacos 中）
 password: ENC(encrypted_value)  # ✅ 正确格式
 password: enc(encrypted_value)  # ✅ 大小写不敏感，也支持
-password: ENC encrypted_value   # ❌ 错误格式，缺少括号
+password: ENC encrypted_value   # ❌ 缺少括号，按普通明文保留
 ```
 
 ### 问题2：解密失败
 
-**症状**：应用启动时报解密异常或配置值仍为加密格式
+**症状**：应用启动或配置刷新抛出 `IllegalStateException` 终止
 
 **可能原因**：
 
-1. 使用了错误的密钥解密
-2. 密文被篡改或格式不正确
-3. 密钥不是有效的 Base64 AES 密钥（128、192 或 256 位）
+1. 已绑定加密前缀并检测到密文，但未配置 `key`，或密钥不是有效的 Base64 AES 密钥（128、192 或 256 位）
+2. 使用了错误的密钥解密，或密文被篡改
+3. 配置值含未闭合 `ENC(...`、空密文 `ENC()`，或 `prefix` 为空白，或已弃用的 `algorithm` 被配置为非 `AES/GCM/NoPadding`
 
 **解决方案**：
 

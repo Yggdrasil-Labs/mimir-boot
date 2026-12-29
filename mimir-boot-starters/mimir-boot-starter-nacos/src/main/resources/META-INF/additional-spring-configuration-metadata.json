@@ -1,0 +1,55 @@
+{
+  "properties": [
+    {
+      "name": "mimir.nacos.encrypt.enabled",
+      "type": "java.lang.Boolean",
+      "description": "兼容旧前缀：是否启用 Nacos 配置加密脱敏功能。",
+      "defaultValue": true,
+      "deprecated": true,
+      "deprecation": {
+        "level": "warning",
+        "reason": "旧配置前缀已弃用，请迁移至 mimir.boot.nacos.encrypt.enabled。",
+        "replacement": "mimir.boot.nacos.encrypt.enabled",
+        "since": "2.1.1"
+      }
+    },
+    {
+      "name": "mimir.nacos.encrypt.key",
+      "type": "java.lang.String",
+      "description": "兼容旧前缀：Base64 编码的 AES 解密密钥。",
+      "deprecated": true,
+      "deprecation": {
+        "level": "warning",
+        "reason": "旧配置前缀已弃用，请迁移至 mimir.boot.nacos.encrypt.key。",
+        "replacement": "mimir.boot.nacos.encrypt.key",
+        "since": "2.1.1"
+      }
+    },
+    {
+      "name": "mimir.nacos.encrypt.prefix",
+      "type": "java.lang.String",
+      "description": "兼容旧前缀：加密配置值前缀。",
+      "defaultValue": "ENC",
+      "deprecated": true,
+      "deprecation": {
+        "level": "warning",
+        "reason": "旧配置前缀已弃用，请迁移至 mimir.boot.nacos.encrypt.prefix。",
+        "replacement": "mimir.boot.nacos.encrypt.prefix",
+        "since": "2.1.1"
+      }
+    },
+    {
+      "name": "mimir.nacos.encrypt.algorithm",
+      "type": "java.lang.String",
+      "description": "兼容旧前缀：已弃用的加密算法配置（应用配置固定为 AES/GCM/NoPadding）。",
+      "defaultValue": "AES/GCM/NoPadding",
+      "deprecated": true,
+      "deprecation": {
+        "level": "warning",
+        "reason": "旧配置前缀与算法选项均已弃用；应用配置固定使用 AES/GCM/NoPadding，请迁移至 mimir.boot.nacos.encrypt.*。",
+        "replacement": "mimir.boot.nacos.encrypt.algorithm",
+        "since": "2.1.1"
+      }
+    }
+  ]
+}
