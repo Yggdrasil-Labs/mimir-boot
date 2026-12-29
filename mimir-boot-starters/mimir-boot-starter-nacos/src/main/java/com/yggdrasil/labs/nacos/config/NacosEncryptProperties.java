@@ -29,12 +29,16 @@ public class NacosEncryptProperties {
     /** 加密密钥（Base64编码），用于解密配置值 */
     private String key;
 
-    /** 已弃用的加密算法配置（应用配置固定为 AES/GCM/NoPadding）。 */
+    /**
+     * 已弃用的加密算法配置（应用配置固定为 AES/GCM/NoPadding）。
+     *
+     * @deprecated 应用配置固定使用 AES/GCM/NoPadding，配置其他值会导致启动或刷新失败；旧 AES 密文仅支持离线迁移工具显式读取。
+     */
     @Deprecated(since = "2.1.1", forRemoval = false)
     private String algorithm = "AES/GCM/NoPadding";
 
     /** ENC() 标记前缀，默认 ENC */
-    private String prefix = "ENC";
+    private String markPrefix = "ENC";
 
     public Boolean getEnabled() {
         return enabled;
@@ -77,11 +81,21 @@ public class NacosEncryptProperties {
         this.algorithm = algorithm;
     }
 
+    /**
+     * 获取 ENC() 标记前缀，默认 ENC。
+     *
+     * @return 标记前缀
+     */
     public String getPrefix() {
-        return prefix;
+        return markPrefix;
     }
 
+    /**
+     * 设置 ENC() 标记前缀。
+     *
+     * @param prefix 标记前缀
+     */
     public void setPrefix(String prefix) {
-        this.prefix = prefix;
+        this.markPrefix = prefix;
     }
 }

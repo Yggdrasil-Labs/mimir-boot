@@ -325,10 +325,8 @@ class MimirArchRulesTest {
                 classes(Map.of("sample.RootOnly", FixtureCompiler.type("sample.RootOnly", "")));
         MimirArchRules.noCycles("sample").check(classes);
 
-        AssertionError failure =
-                assertThrows(
-                        AssertionError.class,
-                        () -> MimirArchRules.noCycles("sample.typo").check(classes));
+        var typoRule = MimirArchRules.noCycles("sample.typo");
+        AssertionError failure = assertThrows(AssertionError.class, () -> typoRule.check(classes));
         assertTrue(failure.getMessage().contains("sample.typo"), failure.getMessage());
     }
 

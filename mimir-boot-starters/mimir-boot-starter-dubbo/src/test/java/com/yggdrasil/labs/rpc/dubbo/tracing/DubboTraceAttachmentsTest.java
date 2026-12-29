@@ -163,4 +163,47 @@ class DubboTraceAttachmentsTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void concurrentInjectionsAcrossDistinctInvocationsIsolateAttachments() throws Exception {
+        int invocationCount = 32;
+        List<RpcInvocation> invocations = new ArrayList<>(invocationCount);
+        for (int index = 0; index < invocationCount; index++) {
+            RpcInvocation invocation = new RpcInvocation();
+            invocation.setAttachment("business", "biz-" + index);
+            invocation.setAttachment("TraceState", "stale-" + index);
+            invocations.add(invocation);
+        }
+
+        var executor = Executors.newFixedThreadPool(8);
+        try {
+            List<CompletableFuture<Void>> futures = new ArrayList<>(invocationCount);
+            for (int index = 0; index < invocationCount; index++) {
+                int targetIndex = index;
+                RpcInvocation invocation = invocations.get(targetIndex);
+                futures.add(
+                        CompletableFuture.runAsync(
+                                () -> {
+                                    DubboTraceAttachments.inject(
+                                            invocation,
+                                            Map.of("traceparent", "trace-" + targetIndex));
+                                    DubboAttachmentSupport.putOrRemoveIgnoreCase(
+                                            invocation, "X-Request-Id", "req-" + targetIndex);
+                                },
+                                executor));
+            }
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                    .get(5, TimeUnit.SECONDS);
+
+            for (int index = 0; index < invocationCount; index++) {
+                RpcInvocation invocation = invocations.get(index);
+                assertThat(invocation.getAttachment("business")).isEqualTo("biz-" + index);
+                assertThat(invocation.getAttachment("traceparent")).isEqualTo("trace-" + index);
+                assertThat(invocation.getAttachment("X-Request-Id")).isEqualTo("req-" + index);
+                assertThat(invocation.getAttachment("TraceState")).isNull();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 }

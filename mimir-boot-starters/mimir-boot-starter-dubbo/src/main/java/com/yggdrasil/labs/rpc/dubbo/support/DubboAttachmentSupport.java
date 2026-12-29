@@ -13,10 +13,24 @@ import org.apache.dubbo.rpc.RpcInvocation;
 /** Dubbo 调用附件快照与并发安全的大小写不敏感覆写/移除辅助工具。 */
 public final class DubboAttachmentSupport {
 
-    private static final Object RPC_ATTACHMENTS_LOCK = new Object();
+    private static final int RPC_ATTACHMENT_LOCK_STRIPES = 64;
+    private static final Object[] RPC_ATTACHMENT_LOCKS = createAttachmentLocks();
 
     private DubboAttachmentSupport() {
         // 工具类，禁止实例化
+    }
+
+    private static Object[] createAttachmentLocks() {
+        Object[] locks = new Object[RPC_ATTACHMENT_LOCK_STRIPES];
+        for (int index = 0; index < locks.length; index++) {
+            locks[index] = new Object();
+        }
+        return locks;
+    }
+
+    private static Object attachmentLockFor(RpcInvocation rpcInvocation) {
+        int hash = System.identityHashCode(rpcInvocation);
+        return RPC_ATTACHMENT_LOCKS[(hash ^ (hash >>> 16)) & (RPC_ATTACHMENT_LOCK_STRIPES - 1)];
     }
 
     /**
@@ -84,9 +98,11 @@ public final class DubboAttachmentSupport {
             RpcInvocation rpcInvocation,
             Map<String, String> headers,
             String... clearKeysIgnoreCase) {
-        // 使用写时复制维护标准 SynchronizedMap(LinkedHashMap)：兼顾 Dubbo 序列化白名单、
+        // 按 RpcInvocation 身份哈希分段加锁并以写时复制维护标准 SynchronizedMap(LinkedHashMap)：
+        // 避免单把全局锁串行化无关 RPC 调用，同时兼顾不争用调用对象自身监视器、Dubbo 序列化白名单、
         // null 键值契约与 ForkingCluster 无锁遍历零 ConcurrentModificationException。
-        synchronized (RPC_ATTACHMENTS_LOCK) {
+        Object lock = attachmentLockFor(rpcInvocation);
+        synchronized (lock) {
             Map<String, Object> current = rpcInvocation.copyObjectAttachments();
             if (!needsUpdate(current, headers, clearKeysIgnoreCase)) {
                 return;

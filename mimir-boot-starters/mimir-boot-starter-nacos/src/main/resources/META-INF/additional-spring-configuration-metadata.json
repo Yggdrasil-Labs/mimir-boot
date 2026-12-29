@@ -1,6 +1,13 @@
 {
   "properties": [
     {
+      "name": "mimir.boot.nacos.encrypt.prefix",
+      "type": "java.lang.String",
+      "description": "ENC() 标记前缀，默认 ENC。",
+      "defaultValue": "ENC",
+      "sourceType": "com.yggdrasil.labs.nacos.config.NacosEncryptProperties"
+    },
+    {
       "name": "mimir.nacos.encrypt.enabled",
       "type": "java.lang.Boolean",
       "description": "兼容旧前缀：是否启用 Nacos 配置加密脱敏功能。",

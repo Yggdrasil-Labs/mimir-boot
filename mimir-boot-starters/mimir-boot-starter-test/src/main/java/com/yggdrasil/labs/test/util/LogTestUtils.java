@@ -263,7 +263,7 @@ public final class LogTestUtils {
     }
 
     // Logback AppenderBase.doAppend 在 ListAppender 实例本身加锁，读写或清空其内部 list 必须复用同一监视器。
-    @SuppressWarnings("PMD.AvoidParameterMonitor")
+    @SuppressWarnings({"PMD.AvoidParameterMonitor", "java:S2445"})
     private static <T> T withAppenderLock(
             ListAppender<ILoggingEvent> appender, Supplier<T> action) {
         synchronized (appender) {
