@@ -72,7 +72,7 @@ graph TD
     Tracing -. 可选适配 .-> Log
     Tracing -. 可选适配 .-> RPCCore
 
-    Parent -.管理版本.-> BOM
+    Parent -.导入依赖管理.-> BOM
     Parent -.构建插件.-> Quality[mimir-boot-code-quality<br/>规则与插件描述符]
 ```
 
@@ -114,7 +114,7 @@ graph TD
 | `starter-exception` | 全局异常处理、统一错误响应格式 | common |
 | `starter-web` | Web 层增强：CORS、Trace 追踪、响应体自动填充 traceId | common, starter-exception |
 | `starter-mybatis` | 持久层增强：分页拦截器、乐观锁、审计字段自动填充、字段加解密 | common |
-| `starter-mybatis-processor` | 编译期注解处理器：按 `@AutoMybatis` 生成 Mapper、Service 和 ServiceImpl | 无运行时依赖 |
+| `starter-mybatis-processor` | 编译期注解处理器：按 `@AutoMybatis` 生成 Mapper、Service 和 ServiceImpl | 无仓内模块依赖（编译期依赖 JavaPoet，接入方以 `provided` 引入） |
 | `starter-nacos` | Nacos 配置加密：ENC() 格式自动解密、动态刷新支持 | common |
 | `starter-test` | 测试基类、工具集与可选 ArchUnit 规则库 | common；ArchUnit 为 optional |
 | `starter-rpc-core` | RPC 通用治理核心：Dubbo/Feign 共享的治理抽象 | common |

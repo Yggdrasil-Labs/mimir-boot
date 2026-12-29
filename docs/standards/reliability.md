@@ -1,5 +1,5 @@
 ---
-updated: 2026-09-20
+updated: 2026-12-29
 ---
 
 # 可靠性约束
@@ -15,7 +15,7 @@ updated: 2026-09-20
 ## 工程与发布边界
 
 - Maven Wrapper 是首选构建入口；本地和 CI 的基础完整验收必须共享检查实现与判定规则。
-- Java 子检查必须核验 Surefire、Failsafe 和 JaCoCo 产物，不能以命令退出成功替代报告完整性；具体命令与 Sonar 执行条件由测试规程维护。
+- Java 子检查必须核验 Surefire、Failsafe、JaCoCo、PMD 和 CPD 产物，不能以命令退出成功替代报告完整性；具体命令与 Sonar 执行条件由测试规程维护。
 - 发布由 GitHub Actions 与 Release Please 驱动；根 `pom.xml` 的 `revision` 是版本事实源，正式 Maven Central 发布必须满足 GPG 签名和公开制品验证。
 - 瞬态发布失败优先重跑原 GitHub job；手动补偿必须显式选择外部副作用。公开制品未可用时阻断收尾，不默认重复上传。
 

@@ -1,6 +1,6 @@
 # {架构设计主题}
 
-<!-- 主题文档与 RFC 均使用 arch-<主题>.md 命名；主题文档维护当前设计，RFC 另在文件头添加 id、status、owner、created。 -->
+<!-- 主题文档与 RFC 均使用 arch-<主题>.md 命名；主题文档维护当前设计，RFC 另在文件头添加 id、status、owner、created 及可选 updated。 -->
 <!-- RFC 初始 status 为 draft；批准依据记在正文，实际验证后才填写 verified 日期并更新状态。 -->
 <!-- 按实际主题选用章节，删除无内容部分；普通维护无需复制模板或新建文档。 -->
 

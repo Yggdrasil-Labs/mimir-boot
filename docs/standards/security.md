@@ -1,5 +1,5 @@
 ---
-updated: 2026-09-19
+updated: 2026-12-29
 ---
 
 # 安全约束
@@ -21,8 +21,9 @@ updated: 2026-09-19
 | Web 安全默认 | `mimir-boot-starter-web` | 不提供通用 XSS 防护或强制请求大小限制；应用须按输出上下文编码并配置 CSP、网关与 Spring Boot 限制。 |
 | Nacos 配置加密 | `mimir-boot-starter-nacos` | 仅在新旧兼容前缀绑定时启用；遗留 AES/ECB API 只供离线迁移，不能用于应用配置。 |
 | MyBatis 字段加密 | `mimir-boot-starter-mybatis` | v2 写入默认关闭；启用前须完成全实例可读和列容量预检，应用级 AAD 不等同字段或记录级完整性。 |
+| 链路追踪与导出 | `mimir-boot-starter-tracing` | 入站仅按 W3C `traceparent`/`tracestate` 解析跨进程身份，启用追踪后不信任外部 `X-Trace-Id` 作为链路身份且默认不透传远端 `baggage`；OTLP 导出经 `SpanDataSanitizer` 白名单投影，剥离业务自定义属性、异常消息/堆栈与 `TraceState`。 |
 
-外部 `X-Trace-Id` 仅接受最长 64 位、以字母或数字开头的 ASCII `[A-Za-z0-9._-]`；无效值必须生成新的 Trace ID。
+外部 `X-Trace-Id`（兼容模式）与 `X-Request-Id` 仅接受最长 64 位、以字母或数字开头的 ASCII `[A-Za-z0-9._-]`；无效值必须回退或重新生成新的安全标识。
 
 ## 凭证与发布材料
 

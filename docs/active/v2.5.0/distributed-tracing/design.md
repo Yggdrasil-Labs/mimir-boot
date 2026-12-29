@@ -15,6 +15,8 @@
 | `mimir.boot.tracing.export.enabled` | boolean，false | 安装 Mimir OTLP 导出路径 |
 | `mimir.boot.tracing.export.endpoint` | 字符串，无默认，启用导出后解析为 URI | 启用导出时必填，绝对 HTTP(S) traces 接收 URL，含主机和非空请求路径，如 `http://collector:4318/v1/traces`；传给 SDK 时协议名统一为小写，保留原始路径及百分号编码。省略端口时使用协议默认端口，显式端口范围为 1–65535。拒绝用户信息、查询和 fragment |
 | `management.tracing.sampling.probability` | 比例，沿用 Boot 3.3.13 默认 0.1 | 闭区间 [0,1]；仅根请求使用。有效远端父标记优先 |
+| `management.tracing.propagation.type` / `management.tracing.baggage.enabled` | Boot 追踪兼容项 | 复用活动 Boot OTel bridge 时必须显式配置为 `w3c` 与 `false`（Boot 3.3 默认开启 baggage），否则启动校验失败 |
+| `management.opentelemetry.resource-attributes.*` | 受控服务身份映射 | 仅读取 `service.name`、`service.namespace`、`service.version`、`service.instance.id`；`service.name` 缺失依次回退 `spring.application.name`、`"unknown_service"` |
 
 应用从 Mimir BOM 引入 `io.github.yggdrasil-labs:mimir-boot-starter-tracing`。启用 OTLP/HTTP 导出另加 `io.opentelemetry:opentelemetry-exporter-otlp`。使用其默认 OkHttp 传输时，Maven 消费者还须显式声明 `com.squareup.okhttp3:okhttp-jvm`，两个依赖的版本均由 BOM 管理。上述开关在启动时读取。开关组合由始终可加载的配置先验证，再按模块/类存在与否装配实现；缺 exporter 时也能报出修复坐标。错误含配置键、开关值或冲突 Bean 名；地址错误不回显原串。启动日志分别给出追踪启用、导出启用及所有权，发送失败另记限频摘要。无启动连通性探测。
 
@@ -67,8 +69,8 @@ flowchart LR
 | 所属模块 | 公开接口与方法签名 | 实施与异常契约 |
 |---|---|---|
 | Web | `com.yggdrasil.labs.web.tracing.WebTraceIdentity`：`Optional<String> currentTraceId()` | 仅在活动策略存在时进入真实追踪分支。未采样仍有有效 ID；入口先建立上下文再运行拦截器。无策略时保留旧生成器 |
-| Log | `com.yggdrasil.labs.log.web.AccessLogContext`：`RunnableScope capture()`、`default boolean deferUntilCompletion(HttpServletRequest request, Runnable action)`、`RunnableScope.run(Runnable action)` | 在入口 scope 捕获可多次恢复的快照；存在容器终态所有者时经 `deferUntilCompletion` 移交最终访问日志回调并保留 action 异常，finally 恢复调用线程。无策略时执行原访问日志路径 |
-| RPC Core | `com.yggdrasil.labs.rpc.core.tracing.RpcTracingStrategy`：`RpcTraceCall startClient(RpcCallMetadata call, BiConsumer<String, String> writeHeader)`、`RpcTraceCall startServer(RpcCallMetadata call, Function<String, String> readHeader)`；`RpcTraceCall`：`RpcTraceScope openScope()`、`void finish(RpcCallResult result, OptionalInt httpStatus)`、`default void finish(RpcCallResult result)`、`static RpcTraceCall noop()`；`RpcTraceScope extends AutoCloseable`：`void close()`、`static RpcTraceScope noop()` | 仅启用时注册。入参与返回值均不得为 `null`（传 `null` 抛 `NullPointerException`）。无策略时执行原 Bridge；有策略时由唯一角色所有者负责标准字段。写入器接收 `null` 表示移除键；并发重复 `finish` 仅首次生效，关闭 scope 不等于结束调用 |
+| Log | `com.yggdrasil.labs.log.web.AccessLogContext`：`RunnableScope capture()`、`default boolean deferUntilCompletion(HttpServletRequest request, Runnable action)`、`RunnableScope.run(Runnable action)`；<br/>`com.yggdrasil.labs.log.config.TaskContextPropagation`：`TaskDecorator compose(TaskDecorator business)` | `AccessLogContext`：在入口 scope 捕获可多次恢复的快照；存在容器终态所有者时经 `deferUntilCompletion` 移交最终访问日志回调并保留 action 异常，finally 恢复调用线程（无策略时执行原访问日志路径）。<br/>`TaskContextPropagation`：由 `TracingTaskBeansAutoConfiguration` 注册以组合业务装饰器，并令 `MdcTaskExecutionAutoConfiguration` 自动退让（禁止在未配套提供执行器安装器时单独注册该 Bean） |
+| RPC Core | `com.yggdrasil.labs.rpc.core.tracing.RpcTracingStrategy`：`RpcTraceCall startClient(RpcCallMetadata call, BiConsumer<String, String> writeHeader)`、`RpcTraceCall startServer(RpcCallMetadata call, Function<String, String> readHeader)`；<br/>`RpcTraceCall`：`RpcTraceScope openScope()`、`void finish(RpcCallResult result, OptionalInt httpStatus)`、`default void finish(RpcCallResult result)`、`static RpcTraceCall noop()`；<br/>`RpcTraceScope extends AutoCloseable`：`void close()`、`static RpcTraceScope noop()` | 仅启用时注册；无策略时执行原 Bridge，有策略时由唯一角色所有者负责标准字段。<br/>空值契约：`startClient`/`startServer` 的入参与返回值及 `openScope()` 返回值均不得为 `null`（入参传 `null` 抛 `NullPointerException`）；`finish` 契约要求传入非空 `result` 与 `httpStatus`（无状态码传 `OptionalInt.empty()`），默认实现与 `noop()` 对 `null` 入参做防御性容忍且不抛异常，避免终态清理中断业务调用。<br/>载体与生命周期：写入器接收 `null` 表示移除键；并发重复 `finish` 仅首次生效，关闭 scope 不等于结束调用 |
 
 > **模块内部支撑类型边界**：`mimir-boot-starter-tracing` 的 `tracing.core`、`tracing.export` 包内部分 `public` 类型（如 `TracingPipeline`、`TraceScope`、`TraceMdcScope`、`SanitizingSpanExporter`、`ExportDiagnostics`）用于模块内部跨包装配与测试验证，不作为下游业务扩展 SPI 承诺；面向下游应用提供的公开工具类为下文的 `com.yggdrasil.labs.tracing.task.TracingTasks`。
 
@@ -149,7 +151,7 @@ Dubbo 3.3.8 的 ConsumerContextFilter 默认先复制 ServerAttachment，再合�
 
 异步 BatchSpanProcessor 有界队列配置为 2048 个 Span、每批最多 512 个、调度间隔 5 秒、单次发送超时 5 秒、关闭等待总上限 10 秒。队列满时丢弃待发送数据并按 `1 分钟` 窗口限频诊断。Mimir 不叠加应用重试或磁盘队列，实际 HTTP delegate 设置 5 秒调用超时，批处理器同步配置等待上限。传输层重试受同一截止时间约束。业务线程只结束 Span；关闭由 provider 的唯一所有者执行。以上为实现预算，不构成延迟 SLA。
 
-在包装 exporter 的批次边界创建 SpanData 只读投影，转发 export、flush 和 shutdown。保留 ID、父关系、角色、时间及错误状态码；状态描述清空。异常事件只保留异常类型及时间，删除消息与堆栈。按类型白名单选保留的网络属性（方法、路由模板、HTTP 状态码、RPC 系统/接口/方法和异常类型）；拒绝任意事件文本、原始 URL、头、请求体、requestId 及业务 MDC。Span 名使用路由模板或 RPC 接口/方法，未知路由降级为 HTTP 方法。原生 Span 也经过同一投影，对名称、事件、link 属性使用相同的数据约束；不得把原始异常字符串搬到其他字段。受控 Resource 仅导出明确的服务身份。失败日志不得倾倒原始批次内容。
+在包装 exporter 的批次边界创建 SpanData 只读投影，转发 export、flush 和 shutdown。保留 ID、父关系、角色、时间及错误状态码；状态描述清空。异常事件只保留异常类型及时间，删除消息与堆栈。按类型白名单仅保留 9 项网络/异常属性（字符串：`http.method`、`http.request.method`、`http.route`、`rpc.system`、`rpc.service`、`rpc.method`、`exception.type`；数值：`http.status_code`、`http.response.status_code`）；拒绝任意事件文本、原始 URL（含 `url.path`/`http.url`）、头、请求体、requestId 及业务 MDC。Span 名使用路由模板或 RPC 接口/方法，未知路由降级为 HTTP 方法，仍无可用属性时降级为 `"span"`。原生 Span 也经过同一投影，对名称、事件、link 属性使用相同的数据约束；不得把原始异常字符串搬到其他字段。受控 Resource 仅导出 `service.name`、`service.namespace`、`service.version`、`service.instance.id` 四个服务身份字段。失败日志不得倾倒原始批次内容。
 
 投影分别处理网络传播与 OTLP 编码。网络侧遵循 S2 传递有效 tracestate。导出侧重建 Span 和 Link 的上下文，保留 ID 和采样标记，清空两者的 trace_state。ScopeSpans 使用空 instrumentation scope（名称、版本、属性为空），省略 scope 和 Resource 的 schema URL。Resource 属性仅取受控服务身份。原生与 Mimir 数据共用这套投影，投影不回写活动上下文。
 

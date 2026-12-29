@@ -27,10 +27,10 @@ updated: 2026-12-29
 |---|---|---|---|
 | 优先 | 测试 | [NacosManagedRefreshIT](../../../mimir-boot-starters/mimir-boot-starter-nacos/src/test/java/com/yggdrasil/labs/nacos/config/NacosManagedRefreshIT.java) 与 [NacosLiveRefreshIT](../../../mimir-boot-starters/mimir-boot-starter-nacos/src/test/java/com/yggdrasil/labs/nacos/config/NacosLiveRefreshIT.java) 的相同 `Consumer` 夹具移入已有共享辅助类 | 两套刷新入口、配置前缀、线程容器、生命周期统计及全部断言分别保留，不合并删除集成测试 |
 | 优先 | 测试 | [AutoMybatisProcessorUtilTest](../../../mimir-boot-starters/mimir-boot-starter-mybatis-processor/src/test/java/com/yggdrasil/labs/mybatis/processor/AutoMybatisProcessorUtilTest.java) 的 14 个方法整理为两组参数化测试 | 保留全部 29 次断言对应输入，包括 null、空串、仅 `DO`、大小写、复杂包名及前导点 |
-| 优先 | 测试 | [SqlLogMaskUtilsTest](../../../mimir-boot-starters/mimir-boot-starter-mybatis/src/test/java/com/yggdrasil/labs/mybatis/util/SqlLogMaskUtilsTest.java) 的 18 个 SQL 场景按两种断言结构参数化 | 保留全部方言、引号、转义、注释及尾部文本场景；13 个全文相等断言与 5 个秘密不泄露断言不得弱化 |
+| 优先 | 测试 | [SqlLogMaskUtilsTest](../../../mimir-boot-starters/mimir-boot-starter-mybatis/src/test/java/com/yggdrasil/labs/mybatis/util/SqlLogMaskUtilsTest.java) 的 20 个 `maskSql_*` 方法（22 个 SQL 场景）按两种断言结构参数化 | 保留全部方言、引号、转义、注释、复合字面量拼接、转义双引号参数及尾部文本场景；既有的全文相等断言与秘密不泄露断言均不得弱化 |
 | 优先 | 生产 | [SensitiveDataConverter](../../../mimir-boot-starters/mimir-boot-starter-log/src/main/java/com/yggdrasil/labs/log/converter/SensitiveDataConverter.java) 的 `maskSensitiveData` 复用已有 `maskMatchingValues` 正则替换循环 | 保留先字段脱敏、后正则脱敏的顺序，以及文本日志与结构化值的现有行为 |
 | 后续 | 生产 | `CommonStatus`、`DeleteFlag`、`ErrorCode` 的 `fromCode` 与 `fromCodeOrNull` 共用查询实现 | 保留两个公开入口、null/未知值处理及各自默认返回值，不改变兼容语义 |
-| 后续候选 | 测试 | Integer/Long 加密处理器测试抽取共同测试契约 | 两个具体处理器仍执行全部原有输入、Mockito 验证及 v1/v2 路径；Integer 独有的 `CallableStatement` 用例保留，核对继承测试的实际发现与执行 |
+| 后续候选 | 测试 | Integer/Long 加密处理器测试抽取共同测试契约 | 两个具体处理器仍执行全部原有输入、Mockito 验证及 v1/v2 路径；Integer 独有的 `CallableStatement` 与 `decryptParseFailureDoesNotLeakDecryptedPlaintextInExceptionChain`（或同步覆盖 Long）用例保留，核对继承测试的实际发现与执行 |
 
 验收硬约束：
 
@@ -51,12 +51,12 @@ updated: 2026-12-29
 
 ## 独立交付
 
-本轮除下方全仓审查加固外，无其他独立发布交付项；以下记录当前工作区待提交的工程与运行时缺陷修复。
+本轮除下方全仓审查加固外，无其他独立发布交付项；以下记录本轮工程与运行时缺陷修复的本地交付状态。
 
 | 日期 | 类型 | 描述 | Commit | 状态 |
 |---|---|---|---|---|
 | 2026-12-26 | fix | 删除 `SqlTextMasker` 中被 `=` 遮蔽的 `=>` 死分支 | 已合入 `develop`/`main`（基线 `ba857a1d` 之前） | 本地已验证（未发布） |
-| 2026-12-29 | fix | 全仓审查批量修复（BOM 家族对齐、PMD XPath 规则补强、各 Starter 安全与并发缺陷修复、CI/Release 凭据与脚本加固及文档同步） | 待提交（基于 `ba857a1d` 本地工作区） | 本地已验证（未发布） |
+| 2026-12-29 | fix | 全仓审查批量修复（BOM 家族对齐、PMD XPath 规则补强、各 Starter 安全与并发缺陷修复、CI/Release 凭据与脚本加固及文档同步） | 本地 develop 分阶段提交（基于 ba857a1d：代码与门禁修复 317af283..6ac98f48 及文档与配置元数据加固，待推送与提 PR） | 本地已验证（未发布） |
 
 ## 风险接受
 

@@ -3,6 +3,7 @@ id: distributed-tracing
 status: verified
 owner: Mimir Boot
 created: 2026-12-01
+updated: 2026-12-29
 ---
 
 # 标准调用链的模块边界与观测归属 RFC

@@ -49,6 +49,8 @@
 | [`mimir-boot-starter-feign`](mimir-boot-starters/mimir-boot-starter-feign/README.md) | Feign 专用治理（Feign 增强与治理） |
 | [`mimir-boot-starter-test`](mimir-boot-starters/mimir-boot-starter-test/README.md) | 测试基类与辅助工具 |
 
+> 仓库 Maven Reactor 共 17 个模块，包含根聚合 `mimir-boot`、Starter 聚合 `mimir-boot-starters` 以及上表列出的 15 个功能子模块。
+
 ### 🧩 按场景组合提示
 
 以下是常见起步组合，按需选择，不要求接入方全部引入；Processor 仅在需要编译期生成代码时使用。
@@ -150,7 +152,7 @@ bash scripts/engineering.sh quality --mode full --source worktree
 | **工具类**  | Hutool, Lombok, MapStruct                       |
 | **日志**   | Logback, SLF4J API                               |
 | **测试**   | JUnit 5, Mockito；Testcontainers 由接入方按需引入 |
-| **监控**   | Micrometer, Prometheus, JaCoCo                  |
+| **可观测性** | Micrometer Observation / Tracing, OpenTelemetry（OTLP） |
 
 完整技术栈列表请参考 [mimir-boot-bom/pom.xml](mimir-boot-bom/pom.xml)
 
@@ -201,7 +203,6 @@ bash scripts/engineering.sh quality --mode full --source worktree
 - 字段加解密（`@TableField(typeHandler = StringCryptoTypeHandler.class)`）
 - MyBatis v2 密文读取使用 `mimir.boot.mybatis.crypto-context`，写入开关
   `mimir.boot.mybatis.crypto-v2-write-enabled` 默认关闭；启用前需完成全实例读取升级和列容量预检。
-- 三个枚举提供 `fromCodeOrNull`，旧 `fromCode` fallback 保持兼容。
 
 详细文档请参考 [mimir-boot-starter-mybatis/README.md](mimir-boot-starters/mimir-boot-starter-mybatis/README.md)
 
@@ -314,13 +315,14 @@ graph TD
 
 - **CI（.github/workflows/ci.yml）**
   - 本地工作区与 CI 共用完整验收：`bash scripts/engineering.sh quality --mode full --source worktree`；pre-push 使用同一入口执行 quick 检查。
-  - 本地默认 `RUN_SONAR=false`；CI 仅针对 `main` 的 push 以及目标为 `main` 的同仓库非 Dependabot Pull Request，且已配置 `SONAR_TOKEN`、`SONAR_ORGANIZATION`、`SONAR_PROJECT_KEY` 时执行 Sonar 分析（`develop` 分支单独 push 不触发 `ci.yml`）。
+  - 本地默认 `RUN_SONAR=false`；CI 对 `main` 的 push 及目标为 `main` 的同仓库非 Dependabot Pull Request 强制设置 `RUN_SONAR=true`，缺少任一 Sonar 凭据（`SONAR_TOKEN`、`SONAR_ORGANIZATION`、`SONAR_PROJECT_KEY`）时会直接阻断失败；fork 与 Dependabot PR 不注入凭据并以 `RUN_SONAR=false` 仅执行基础完整门禁（`develop` 分支单独 push 不触发 `ci.yml`）。
 
-- **Release PR 与自动打 Tag（.github/workflows/release-please.yml）**
-  - `main` 有新提交时自动创建 Release PR；合并后创建 `vX.Y.Z` Tag，并在公开制品校验通过后创建 GitHub Release。
+- **Release PR（.github/workflows/release-please.yml）与自动打 Tag（.github/workflows/create-tag.yml）**
+  - `release-please.yml` 在 `main` 有新提交时自动创建或更新 Release PR（不创建 Tag 或 GitHub Release）。
+  - Release PR 合并到 `main` 后，由 `create-tag.yml` 校验合并提交与版本 manifest，并在该合并 SHA 上创建 `vX.Y.Z` Tag。
 
 - **发布（.github/workflows/release.yml）**
-  - Tag 触发发布门禁，发布后验证 Maven Central 公开制品可见性；制品按发布选择发送到 GitHub Packages（GPR）和/或 Maven Central，正式版需显式 GPG 签名。
+  - Tag 触发发布前完整门禁，上传制品到 GitHub Packages（GPR）与经显式 GPG 签名的 Maven Central，验证 Central 公开制品可见性后创建 GitHub Release，并自动回写下一开发版本 `-SNAPSHOT`；手动补偿时按所选动作独立执行。
 
 工具职责、运行条件及各子命令见[工程工具说明](tools/engineering/README.md)。
 

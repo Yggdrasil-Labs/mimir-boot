@@ -4,6 +4,8 @@
 
 ## 1. 顶层边界
 
+仓库 Maven Reactor 共 17 个模块：除下文 4 个基础设施/公共模块与 11 个功能 Starter 外，还包含根聚合 `mimir-boot` 与 Starter 聚合器 `mimir-boot-starters`，两者仅承担 Reactor 模块聚合职责，不承载运行时代码，也不作为子模块 `<parent>` 传递业务配置。
+
 ### `mimir-boot-parent`
 
 - 负责构建插件、profile、质量门禁、发布辅助配置
@@ -35,15 +37,18 @@
 
 允许的典型依赖：
 
-- starter -> `mimir-boot-common`
-- starter -> 第三方库
-- 接入方项目 -> `mimir-boot-parent` + `mimir-boot-bom` + 若干 starter
+- 大多数运行时 Starter -> `mimir-boot-common`
+- 独立例外模块（**不依赖 `mimir-boot-common`**，由各自 `*ArchitectureTest` 强制守护）：
+  - `mimir-boot-starter-tracing`：仅以 `optional` 方式适配 `starter-web`、`starter-log`、`starter-rpc-core`（`test` 范围使用 `starter-test`），避免将公共模型或协议栈强加给只用追踪的消费者
+  - `mimir-boot-starter-mybatis-processor`：纯编译期注解处理器，不依赖仓内运行时模块
+- Starter -> 第三方库（经 BOM 统一管理版本）
+- 接入方项目 -> `mimir-boot-parent` + `mimir-boot-bom` + 若干按需组合的 Starter
 
-不建议的关系：
+禁止的关系（由 Maven Reactor 与模块 `*ArchitectureTest` 门禁强制阻断）：
 
-- `common` -> 某个 starter
-- starter 之间形成隐式环依赖
-- `bom` 或 `parent` 承担运行时抽象
+- `common` -> 任何 Starter 或 `org.springframework..`（由 `CommonArchitectureTest` 强制禁止）
+- Starter 之间未经评审的横向耦合或循环依赖
+- `bom`、`parent` 或 `code-quality` 承担运行时 Java 代码或业务抽象
 
 ## 3. 新能力如何落位
 

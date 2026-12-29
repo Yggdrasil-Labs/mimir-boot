@@ -25,7 +25,7 @@ git config --get core.hooksPath
 
 初始化会准备工程工具、预热并检查 Spotless、运行 quick，全部成功后将仓库 `core.hooksPath` 设为 `.githooks`。它会修改本地 Git 配置；发现已有自定义 hook 或工作树冲突时停止，保留原配置，由维护者处理冲突。
 
-仅刷新工具缓存时执行 `bash scripts/engineering.sh prepare`；它不安装 hook，也不代替 Spotless 依赖预热。缓存缺失导致 quick 失败时，按错误提示重新初始化。WSL 中如需手动使用 Node，先 `source ~/.nvm/nvm.sh`；工程检查本身使用仓库托管运行时。
+仅刷新工具缓存时执行 `bash scripts/engineering.sh prepare`；它不安装 hook，也不代替 Spotless 依赖预热。缓存缺失导致 quick 失败时，按错误提示重新初始化。WSL 中如需手动使用宿主机 Node，优先使用 `mise` 管理的运行时，或按本机环境执行 `source ~/.nvm/nvm.sh`；工程检查本身使用仓库托管的 `.maven-node` 运行时。
 
 日常开发按改动范围做定向验证。已安装的提交和推送 hook 执行 quick，完整验收由匹配触发条件的 CI 和发布工作流执行；本地也可显式运行 full。各阶段的输入、触发条件和成功含义见[测试与质量](./testing.md#自动检查发生在哪里)。
 
@@ -49,10 +49,10 @@ PR 合并后将 `main` 合回 `develop`，保留发布版本和自动化变更�
 
 | 改动 | 首先查看 | 同步检查 |
 |---|---|---|
-| 依赖版本 | `mimir-boot-bom/pom.xml` | 使用该依赖的模块与版本兼容性 |
+| 依赖版本 | `mimir-boot-bom/pom.xml` | 使用该依赖的模块与版本兼容性；同步 `mimir-boot-bom/README.md` 支持等级表与 `.github/dependabot.yml` 精确忽略坐标（由 `contracts` 校验） |
 | 构建插件、profile、覆盖率规则 | `mimir-boot-parent/pom.xml` | 下游继承行为、CI 与发布影响 |
-| PMD 规则或隔离插件描述符 | `mimir-boot-code-quality/` | 上游描述符/实现版本配对、规则定位、消费者兼容 |
-| Reactor 模块集合 | 根或 Starter 聚合 POM | BOM 注册、制品与文档导航 |
+| PMD 规则或隔离插件描述符 | `mimir-boot-code-quality/` | 上游描述符/实现版本配对、规则定位、消费者兼容；同步 `mimir-boot-code-quality/README.md` 与 `docs/design-docs/arch-code-quality-toolchain.md` 规则数及 XPath 清单（由 `contracts` 校验） |
+| Reactor 模块集合 | 根或 Starter 聚合 POM | BOM 注册、新 Starter 的 `*ArchitectureTest.java`、制品与全局文档导航 |
 | 公共异常、响应、分页或枚举 | `mimir-boot-common` | 公开接口、序列化形状、既有调用方 |
 | 运行时 Starter 能力 | 对应模块的源码、资源与测试 | 自动配置条件、属性绑定、默认行为 |
 | 编译期生成能力 | `mimir-boot-starter-mybatis-processor` | 处理器注册与生成代码编译 |

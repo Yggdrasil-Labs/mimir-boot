@@ -43,7 +43,7 @@ updated: 2026-12-29
 - **已缓解范围**：框架内部调用已迁移到调用级 scope（证据：`bf493b6`、`2dd1b83`、`4e428e6`）。2026-10-03 补齐旧 extract-only Bridge 默认 scope 对提取期间净修改 MDC 键的回滚，包含提取异常、嵌套及真实 Dubbo 异步完成路径；[本轮计划与验收](../archive/v2.3.0/runtime-debt-followup/plan.md)记录本地证据。无关 MDC 变更保留，scope 必须在创建线程按 LIFO 关闭。
 - **处置与验收**：完成旧入口迁移或废弃，并验证自定义 Bridge 异常、嵌套调用和异步调用后 MDC 均被恢复。
 - **规划进展（2026-10-25）**：v2.4.0 规划讨论中静态检查三个内部业务项目源码，仅 valhalla-project 经 Dubbo Starter 间接使用 RPC Core，未自定义 `RpcTracerBridge`，未调用旧 `extract()` 入口。用户确认在 v2.4.0 将该旧入口改标为 `@Deprecated(forRemoval = true)`，在 README 与升级说明中写明迁移方式，并计划在下一个主版本删除（D-75）；尚未实施，删除前仍需按上述验收条件验证。
-- **实施进展（2026-11-01）**：v2.4.0 已将上述四个旧入口标为 `@Deprecated(since = "2.2.1", forRemoval = true)`，README 补充同步/异步迁移示例；方法签名与行为不变，本条不关闭，下一个主版本删除仅为计划。
+- **实施进展（2026-11-01）**：v2.4.0 已将旧入口 `RpcTracerBridge.extract(RpcCallContext, Map)` 标为 `@Deprecated(since = "2.2.1", forRemoval = true)` 并提供空 `default` 实现（新 Bridge 仅实现 `extractScope` 即可，无需覆盖旧方法），README 补充同步/异步迁移示例；方法签名与兼容行为不变，本条不关闭，下一个主版本删除仅为计划。
 - **月度复查（2026-12-29）**：结合 v2.5.0 标准调用链（PR #373）及全仓代码审查复核，新增的 `RpcTracingStrategy` / `RpcTraceCall` / `RpcTraceScope` 与旧 `RpcTracerBridge.extract()` 保持边界隔离，未引入新的旧入口调用；维持“兼容保留”，待下个主版本统一清理。
 - **目标版本**：待排期。
 - **复查条件**：RPC Trace API 迁移、废弃或相关生命周期调整时，核对公开旧入口和自定义 Bridge 的剩余风险。
