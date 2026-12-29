@@ -249,8 +249,8 @@ public class User {
 
 ### 编译期处理流程
 
-1. **编译时扫描**：注解处理器扫描所有标注了 `@AutoMybatis` 的类
-2. **代码生成**：使用 JavaPoet 生成对应的 Mapper、Service、ServiceImpl
+1. **编译时扫描与校验**：注解处理器扫描所有标注了 `@AutoMybatis` 的元素，要求目标为非泛型、非 `abstract`、非 `private` 的具体类（接口、枚举、泛型类、抽象类或私有内部类会在编译期直接报错并定位到目标元素）
+2. **代码生成**：使用 JavaPoet 生成对应的 Mapper、Service、ServiceImpl，并绑定 originating element 以支持增量编译（同时提供 Gradle `isolating` 增量注解处理器描述符）
 3. **写入文件**：将生成的代码写入 `target/generated-sources/annotations` 目录
 4. **参与编译**：生成的代码会参与后续的编译过程
 
@@ -344,11 +344,15 @@ public class User {
     private String username;
     private String email;
     
-    // 审计字段
-    private String createdBy;
-    private LocalDateTime createdTime;
-    private String updatedBy;
-    private LocalDateTime updatedTime;
+    // 审计字段（与 AuditMetaObjectHandler 默认字段名一致）
+    @TableField(fill = FieldFill.INSERT)
+    private String createBy;
+    @TableField(fill = FieldFill.INSERT)
+    private LocalDateTime createTime;
+    @TableField(fill = FieldFill.INSERT_UPDATE)
+    private String updateBy;
+    @TableField(fill = FieldFill.INSERT_UPDATE)
+    private LocalDateTime updateTime;
     
     // 逻辑删除
     @TableLogic

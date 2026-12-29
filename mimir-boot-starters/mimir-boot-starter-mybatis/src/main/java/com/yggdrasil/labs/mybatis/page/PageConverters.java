@@ -33,6 +33,9 @@ public final class PageConverters {
 
     /** 保留记录及页码信息，转换为公共分页结果。 */
     public static <T extends Serializable> PageResult<T> toPageResult(IPage<T> page) {
+        if (page == null) {
+            throw new IllegalArgumentException("page 不能为 null");
+        }
         List<T> records = page.getRecords();
         long total = page.getTotal();
         long current = page.getCurrent();

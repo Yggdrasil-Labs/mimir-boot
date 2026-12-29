@@ -81,14 +81,25 @@ public abstract class AbstractCryptoTypeHandler<T> extends BaseTypeHandler<T> {
         if (encrypted == null || encrypted.isEmpty()) {
             return null;
         }
+        String decrypted;
         try {
-            String decrypted =
+            decrypted =
                     encrypted.startsWith("v2:")
                             ? CryptoUtils.decrypt(encrypted, keyProvider.getKey(), cryptoContext)
                             : CryptoUtils.decrypt(encrypted, keyProvider.getKey());
-            return fromString(decrypted);
         } catch (Exception e) {
             throw new SystemException(ErrorCode.SYSTEM_ERROR, e);
+        }
+        return parseDecryptedValue(decrypted);
+    }
+
+    // 数值等类型转换异常会携带解密后的敏感明文，不能保留原始 cause。
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private T parseDecryptedValue(String decrypted) {
+        try {
+            return fromString(decrypted);
+        } catch (RuntimeException e) {
+            throw new SystemException(ErrorCode.SYSTEM_ERROR.getCode(), "加密字段值类型转换失败");
         }
     }
 }

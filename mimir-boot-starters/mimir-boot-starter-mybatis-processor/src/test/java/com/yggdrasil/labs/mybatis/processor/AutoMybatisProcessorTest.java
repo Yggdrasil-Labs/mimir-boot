@@ -286,6 +286,65 @@ public class UserDO {
         assertGeneratedArtifacts(compilation, "demo.Entity", "User", "UserDO");
     }
 
+    @Test
+    void rejectsGenericInterfaceAndPrivateEntitiesWithElementError() {
+        JavaFileObject genericEntity =
+                JavaFileObjects.forSourceString(
+                        "demo.entity.GenericDO",
+                        """
+                        package demo.entity;
+                        import com.yggdrasil.labs.mybatis.annotation.AutoMybatis;
+                        @AutoMybatis
+                        public class GenericDO<T> {
+                            private T value;
+                        }
+                        """);
+        Compilation genericCompilation = compile(List.of(), genericEntity);
+        assertThat(genericCompilation).failed();
+        assertThat(genericCompilation).hadErrorContaining("不支持泛型实体类");
+
+        JavaFileObject interfaceEntity =
+                JavaFileObjects.forSourceString(
+                        "demo.entity.InterfaceDO",
+                        """
+                        package demo.entity;
+                        import com.yggdrasil.labs.mybatis.annotation.AutoMybatis;
+                        @AutoMybatis
+                        public interface InterfaceDO {}
+                        """);
+        Compilation interfaceCompilation = compile(List.of(), interfaceEntity);
+        assertThat(interfaceCompilation).failed();
+        assertThat(interfaceCompilation).hadErrorContaining("只能标注在普通类上");
+
+        JavaFileObject privateNestedEntity =
+                JavaFileObjects.forSourceString(
+                        "demo.entity.Outer",
+                        """
+                        package demo.entity;
+                        import com.yggdrasil.labs.mybatis.annotation.AutoMybatis;
+                        public class Outer {
+                            @AutoMybatis
+                            private static class SecretDO {}
+                        }
+                        """);
+        Compilation privateCompilation = compile(List.of(), privateNestedEntity);
+        assertThat(privateCompilation).failed();
+        assertThat(privateCompilation).hadErrorContaining("不支持标注在 private 类上");
+
+        JavaFileObject abstractEntity =
+                JavaFileObjects.forSourceString(
+                        "demo.entity.AbstractDO",
+                        """
+                        package demo.entity;
+                        import com.yggdrasil.labs.mybatis.annotation.AutoMybatis;
+                        @AutoMybatis
+                        public abstract class AbstractDO {}
+                        """);
+        Compilation abstractCompilation = compile(List.of(), abstractEntity);
+        assertThat(abstractCompilation).failed();
+        assertThat(abstractCompilation).hadErrorContaining("不支持标注在 abstract 抽象类上");
+    }
+
     private static void assertGeneratedArtifacts(
             Compilation compilation, String basePackage, String baseName, String entitySimpleName) {
         String mapperName = baseName + "Mapper";

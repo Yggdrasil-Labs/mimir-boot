@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 
 import com.yggdrasil.labs.nacos.config.NacosEncryptProperties;
@@ -32,6 +33,7 @@ public class ConfigDecryptProcessor {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ConfigDecryptProcessor.class);
     private static final String DECRYPTED_PROPERTIES_PREFIX = "decryptedProperties:";
+    private static final Object OVERLAY_UPDATE_LOCK = new Object();
 
     private final NacosEncryptProperties properties;
     private final Pattern encryptMarkerPattern;
@@ -108,28 +110,60 @@ public class ConfigDecryptProcessor {
     private void replaceDecryptedPropertySources(
             ConfigurableEnvironment environment,
             List<DecryptedPropertySource> decryptedPropertySources) {
-        clearDecryptedPropertySources(environment);
-        for (DecryptedPropertySource decryptedPropertySource : decryptedPropertySources) {
-            environment
-                    .getPropertySources()
-                    .addBefore(
-                            decryptedPropertySource.sourceName(),
-                            new MapPropertySource(
-                                    DECRYPTED_PROPERTIES_PREFIX
-                                            + decryptedPropertySource.sourceName(),
-                                    decryptedPropertySource.properties()));
+        synchronized (OVERLAY_UPDATE_LOCK) {
+            MutablePropertySources propertySources = environment.getPropertySources();
+            Set<String> activeOverlayNames = new HashSet<>();
+            for (DecryptedPropertySource decryptedPropertySource : decryptedPropertySources) {
+                upsertOverlay(propertySources, decryptedPropertySource, activeOverlayNames);
+            }
+            List<String> obsoleteOverlayNames = new ArrayList<>();
+            for (PropertySource<?> propertySource : propertySources) {
+                if (isDecryptedPropertySource(propertySource)
+                        && !activeOverlayNames.contains(propertySource.getName())) {
+                    obsoleteOverlayNames.add(propertySource.getName());
+                }
+            }
+            obsoleteOverlayNames.forEach(propertySources::remove);
         }
+    }
+
+    private static void upsertOverlay(
+            MutablePropertySources propertySources,
+            DecryptedPropertySource decryptedPropertySource,
+            Set<String> activeOverlayNames) {
+        String sourceName = decryptedPropertySource.sourceName();
+        PropertySource<?> targetSource = propertySources.get(sourceName);
+        if (targetSource == null) {
+            return;
+        }
+        String overlayName = DECRYPTED_PROPERTIES_PREFIX + sourceName;
+        activeOverlayNames.add(overlayName);
+        MapPropertySource overlay =
+                new MapPropertySource(overlayName, decryptedPropertySource.properties());
+        PropertySource<?> existingOverlay = propertySources.get(overlayName);
+        if (existingOverlay != null
+                && propertySources.precedenceOf(existingOverlay)
+                        < propertySources.precedenceOf(targetSource)) {
+            propertySources.replace(overlayName, overlay);
+            return;
+        }
+        if (existingOverlay != null) {
+            propertySources.remove(overlayName);
+        }
+        propertySources.addBefore(sourceName, overlay);
     }
 
     /** 移除本处理器创建的解密覆盖层，保留原始属性源。 */
     public static void clearDecryptedPropertySources(ConfigurableEnvironment environment) {
-        List<String> propertySourceNames = new ArrayList<>();
-        for (PropertySource<?> propertySource : environment.getPropertySources()) {
-            if (isDecryptedPropertySource(propertySource)) {
-                propertySourceNames.add(propertySource.getName());
+        synchronized (OVERLAY_UPDATE_LOCK) {
+            List<String> propertySourceNames = new ArrayList<>();
+            for (PropertySource<?> propertySource : environment.getPropertySources()) {
+                if (isDecryptedPropertySource(propertySource)) {
+                    propertySourceNames.add(propertySource.getName());
+                }
             }
+            propertySourceNames.forEach(environment.getPropertySources()::remove);
         }
-        propertySourceNames.forEach(environment.getPropertySources()::remove);
     }
 
     private static boolean isDecryptedPropertySource(PropertySource<?> propertySource) {

@@ -1342,4 +1342,32 @@ class SqlLogMaskUtilsTest extends BaseUnitTest {
                         + "AND nickname='alice' /* token='block-secret' */",
                 SqlLogMaskUtils.maskSql(sql));
     }
+
+    @Test
+    void maskSql_masksCompoundLiteralConcatenationAndEscapedDoubleQuotedCallArguments() {
+        String concatSql =
+                "UPDATE user SET password = 'salt:' || 'real-secret', nickname = 'alice'";
+        String maskedConcat = SqlLogMaskUtils.maskSql(concatSql);
+        assertEquals(
+                "UPDATE user SET password = " + CommonConstants.MASKED + ", nickname = 'alice'",
+                maskedConcat);
+        assertFalse(maskedConcat.contains("real-secret"));
+
+        String dollarConcatSql =
+                "UPDATE user SET password = $a$salt$a$ || $b$real-secret$b$, nickname = 'alice'";
+        String maskedDollar = SqlLogMaskUtils.maskSql(dollarConcatSql);
+        assertEquals(
+                "UPDATE user SET password = " + CommonConstants.MASKED + ", nickname = 'alice'",
+                maskedDollar);
+        assertFalse(maskedDollar.contains("real-secret"));
+
+        String escapedDoubleQuoteSql =
+                "UPDATE user SET password = CONCAT(\"a\\\"),\", \"real-secret\"),"
+                        + " nickname = 'alice'";
+        String maskedDoubleQuote = SqlLogMaskUtils.maskSql(escapedDoubleQuoteSql);
+        assertEquals(
+                "UPDATE user SET password = " + CommonConstants.MASKED + ", nickname = 'alice'",
+                maskedDoubleQuote);
+        assertFalse(maskedDoubleQuote.contains("real-secret"));
+    }
 }

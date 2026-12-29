@@ -28,6 +28,7 @@ public class CryptoUtils {
     private static final int GCM_TAG_LENGTH = 128; // in bits
     private static final String V2_PREFIX = "v2:";
     private static final String V2_AAD_PREFIX = "mimir-boot:v2:application:";
+    private static final String INVALID_KEY_MESSAGE = "Invalid Base64 AES key";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private CryptoUtils() {
@@ -50,7 +51,7 @@ public class CryptoUtils {
     public static String encrypt(String plaintext, String key) {
         if (plaintext == null || plaintext.isEmpty()) return plaintext;
         try {
-            SecretKeySpec secretKey = new SecretKeySpec(Base64.getDecoder().decode(key), ALGORITHM);
+            SecretKeySpec secretKey = keySpec(key);
             byte[] iv = new byte[GCM_IV_LENGTH];
             SECURE_RANDOM.nextBytes(iv);
 
@@ -72,7 +73,7 @@ public class CryptoUtils {
     public static String decrypt(String ciphertext, String key) {
         if (ciphertext == null || ciphertext.isEmpty()) return ciphertext;
         try {
-            SecretKeySpec secretKey = new SecretKeySpec(Base64.getDecoder().decode(key), ALGORITHM);
+            SecretKeySpec secretKey = keySpec(key);
             byte[] input = Base64.getDecoder().decode(ciphertext);
             if (input.length < GCM_IV_LENGTH + 1) {
                 throw new IllegalArgumentException("Invalid ciphertext");
@@ -139,8 +140,25 @@ public class CryptoUtils {
         }
     }
 
+    // Base64 解码异常可能带入密钥字符片段，转换为固定描述且不保留原始 cause。
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private static byte[] decodeKey(String key) {
+        if (!StringUtils.hasText(key)) {
+            throw new IllegalArgumentException(INVALID_KEY_MESSAGE);
+        }
+        try {
+            byte[] decoded = Base64.getDecoder().decode(key);
+            if (decoded.length != 16 && decoded.length != 24 && decoded.length != 32) {
+                throw new IllegalArgumentException(INVALID_KEY_MESSAGE);
+            }
+            return decoded;
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(INVALID_KEY_MESSAGE);
+        }
+    }
+
     private static SecretKeySpec keySpec(String key) {
-        return new SecretKeySpec(Base64.getDecoder().decode(key), ALGORITHM);
+        return new SecretKeySpec(decodeKey(key), ALGORITHM);
     }
 
     private static Cipher initCipher(int mode, String key, String aad, byte[] iv)

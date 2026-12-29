@@ -133,4 +133,27 @@ class IntegerCryptoTypeHandlerTest extends BaseUnitTest {
         v2Writer.setNonNullParameter(statement, 2, 42, null);
         assertLegacyAndV2Ciphertext(statement);
     }
+
+    @Test
+    void decryptParseFailureDoesNotLeakDecryptedPlaintextInExceptionChain() throws Exception {
+        String sensitivePlaintext = "13800138000-secret";
+        String encrypted = CryptoUtils.encrypt(sensitivePlaintext, testKey);
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getString("column_name")).thenReturn(encrypted);
+
+        com.yggdrasil.labs.common.exception.SystemException thrown =
+                assertThrows(
+                        com.yggdrasil.labs.common.exception.SystemException.class,
+                        () -> handler.getNullableResult(rs, "column_name"));
+        for (Throwable current = thrown; current != null; current = current.getCause()) {
+            if (current.getMessage() != null) {
+                assertFalse(current.getMessage().contains(sensitivePlaintext));
+            }
+            for (Throwable suppressed : current.getSuppressed()) {
+                if (suppressed.getMessage() != null) {
+                    assertFalse(suppressed.getMessage().contains(sensitivePlaintext));
+                }
+            }
+        }
+    }
 }

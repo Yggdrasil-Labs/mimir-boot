@@ -37,7 +37,7 @@ public class NacosEncryptProperties {
     private String algorithm = "AES/GCM/NoPadding";
 
     /** ENC() 标记前缀，默认 ENC */
-    private String encryptedValuePrefix = "ENC";
+    private String prefix = "ENC";
 
     public Boolean getEnabled() {
         return enabled;
@@ -64,10 +64,10 @@ public class NacosEncryptProperties {
     }
 
     public String getPrefix() {
-        return encryptedValuePrefix;
+        return prefix;
     }
 
     public void setPrefix(String prefix) {
-        this.encryptedValuePrefix = prefix;
+        this.prefix = prefix;
     }
 }

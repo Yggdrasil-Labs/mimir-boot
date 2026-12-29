@@ -210,7 +210,7 @@ mimir:
       crypto-key: ${MYBATIS_CRYPTO_KEY}  # Base64 编码的 128/192/256 位稳定 AES 密钥（启用时必填）
 ```
 
-> ⚠️ **注意**：如果不启用加密功能，即使字段上配置了 `typeHandler = StringCryptoTypeHandler.class`，也不会生效。
+> ⚠️ **注意**：`StringCryptoTypeHandler`、`LongCryptoTypeHandler`、`IntegerCryptoTypeHandler` 仅在启用加密功能（`crypto-enabled: true`）时由自动配置注册为 Spring Bean，且不提供无参构造器。若未启用加密功能却在实体字段上保留 `typeHandler = StringCryptoTypeHandler.class`，MyBatis-Plus 在启动初始化字段映射时会尝试无参实例化并快速失败（抛出 `TypeException`）。此外，`CryptoUtils.encrypt` 对 `null` 或空字符串 `""` 原样返回不加密；数据库列中若存有 `null` 或空字符串 `""`（含通过 `StringCryptoTypeHandler` 写入 `""` 落库后的值），读取时均统一返回 `null`。
 
 #### 使用加密 TypeHandler
 
@@ -350,16 +350,31 @@ mimir:
 import javax.sql.DataSource;
 import org.apache.ibatis.plugin.Interceptor;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.type.TypeHandler;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 
 @Bean
-SqlSessionFactory sqlSessionFactory(DataSource dataSource, Interceptor[] interceptors)
+SqlSessionFactory sqlSessionFactory(
+        DataSource dataSource,
+        ObjectProvider<Interceptor> interceptorsProvider,
+        ObjectProvider<TypeHandler<?>> typeHandlersProvider)
         throws Exception {
     MybatisSqlSessionFactoryBean factory = new MybatisSqlSessionFactoryBean();
     factory.setDataSource(dataSource);
-    // 完整数组同时保留 MybatisPlusInterceptor 等其他插件
-    factory.setPlugins(interceptors);
+    Interceptor[] interceptors =
+            interceptorsProvider.orderedStream().toArray(Interceptor[]::new);
+    if (interceptors.length > 0) {
+        // 完整数组同时保留 MybatisPlusInterceptor、SlowSqlInterceptor 等插件
+        factory.setPlugins(interceptors);
+    }
+    TypeHandler<?>[] typeHandlers =
+            typeHandlersProvider.orderedStream().toArray(TypeHandler<?>[]::new);
+    if (typeHandlers.length > 0) {
+        // 启用字段加解密时，一并注入 Spring 托管的加密 TypeHandler；未启用时为空不报错
+        factory.setTypeHandlers(typeHandlers);
+    }
     return factory.getObject();
 }
 ```
@@ -496,8 +511,8 @@ mybatis-plus:
 
 ```java
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.extension.service.IService;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.IService;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import org.apache.ibatis.annotations.Mapper;
 
 // 1. 实体类
@@ -584,7 +599,7 @@ public class UserService {
         return userMapper.selectList(
             new LambdaQueryWrapper<User>()
                 .eq(User::getStatus, "ACTIVE")
-                .orderByDesc(User::getCreatedTime)
+                .orderByDesc(User::getCreateTime)
         );
     }
     
@@ -592,7 +607,7 @@ public class UserService {
         userMapper.delete(
             new LambdaQueryWrapper<User>()
                 .eq(User::getStatus, "INACTIVE")
-                .lt(User::getUpdatedTime, LocalDateTime.now().minusMonths(6))
+                .lt(User::getUpdateTime, LocalDateTime.now().minusMonths(6))
         );
     }
 }
