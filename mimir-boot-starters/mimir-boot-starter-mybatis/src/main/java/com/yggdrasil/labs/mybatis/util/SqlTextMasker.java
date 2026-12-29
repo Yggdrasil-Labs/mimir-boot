@@ -76,15 +76,15 @@ final class SqlTextMasker {
     private static int sensitiveValueEnd(String sql, int start, int fallbackEnd) {
         char first = sql.charAt(start);
         if (first == '\'') {
-            return Quotes.quotedEnd(sql, start, first);
+            return Math.max(Quotes.quotedEnd(sql, start, first), fallbackEnd);
         }
         if (first == '"') {
-            return Quotes.quotedEndWithBackslashEscapes(sql, start, first);
+            return Math.max(Quotes.quotedEndWithBackslashEscapes(sql, start, first), fallbackEnd);
         }
         if (first == '$') {
             int dollarQuoteEnd = Quotes.dollarQuotedEnd(sql, start);
             if (dollarQuoteEnd > start) {
-                return dollarQuoteEnd;
+                return Math.max(dollarQuoteEnd, fallbackEnd);
             }
         }
         return fallbackEnd;
@@ -131,8 +131,12 @@ final class SqlTextMasker {
                     return true;
                 }
             }
-            if (value == '\'' || value == '"') {
-                index = Quotes.quotedEnd(sql, index, value);
+            if (value == '\'') {
+                index = Quotes.quotedEnd(sql, index, '\'');
+                return true;
+            }
+            if (value == '"') {
+                index = Quotes.quotedEndWithBackslashEscapes(sql, index, '"');
                 return true;
             }
             if (Lexemes.startsBlockComment(sql, index)) {
@@ -355,7 +359,11 @@ final class SqlTextMasker {
                     || Lexemes.startsSqlKeyword(sql, index, "LIMIT")
                     || Lexemes.startsSqlKeyword(sql, index, "ORDER")
                     || Lexemes.startsSqlKeyword(sql, index, "GROUP")
-                    || Lexemes.startsSqlKeyword(sql, index, "HAVING");
+                    || Lexemes.startsSqlKeyword(sql, index, "HAVING")
+                    || Lexemes.startsSqlKeyword(sql, index, "THEN")
+                    || Lexemes.startsSqlKeyword(sql, index, "ELSE")
+                    || Lexemes.startsSqlKeyword(sql, index, "END")
+                    || Lexemes.startsSqlKeyword(sql, index, "WHEN");
         }
 
         private static boolean startsSqlKeyword(String sql, int index, String keyword) {

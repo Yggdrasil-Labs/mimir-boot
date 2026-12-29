@@ -1,4 +1,4 @@
-# mimir-boot-starter-dubbo
+# Mimir Boot Starter Dubbo
 
 Dubbo 接入层，基于 RPC Core 统一过滤调用并暴露可插拔钩子，治理/观测/安全能力由外部 Starter（log/metrics/security/governance 等）接入。
 
@@ -16,17 +16,18 @@ Dubbo 接入层，基于 RPC Core 统一过滤调用并暴露可插拔钩子，�
 
 ## 快速开始指南
 
-1) 引入依赖
+1. 引入依赖
 
-    ```xml
-    <dependency>
-      <groupId>io.github.yggdrasil-labs</groupId>
-      <artifactId>mimir-boot-starter-dubbo</artifactId>
-      <version>YOUR_RELEASE_VERSION</version>
-    </dependency>
-    ```
+   ```xml
+   <dependency>
+     <groupId>io.github.yggdrasil-labs</groupId>
+     <artifactId>mimir-boot-starter-dubbo</artifactId>
+   </dependency>
+   ```
 
-2) （可选）实现 `RpcHook` / `RpcTracerBridge` Bean，自动参与调用链
+   已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
+
+2. （可选）实现 `RpcHook` / `RpcTracerBridge` Bean，自动参与调用链
 
 ## 配置说明
 
@@ -64,7 +65,7 @@ mimir:
 
 ## 常见问题
 
-- **未生效？** 检查 `mimir.boot.dubbo.enabled`、`mimir.boot.dubbo.context-propagation-enabled`，以及 Dubbo SPI 资源（`META-INF/dubbo/` 下的 `Filter`、`ClusterFilter`、`ProxyFactory`、`PenetrateAttachmentSelector`）
+- **未生效？** 检查 `mimir.boot.dubbo.enabled`、`mimir.boot.dubbo.context-propagation-enabled`，以及 Dubbo SPI 资源（`META-INF/dubbo/` 与 `META-INF/mimir/dubbo/` 下的 `Filter`、`ClusterFilter`、`ProxyFactory`、`PenetrateAttachmentSelector`）
 
 ## 相关文档
 

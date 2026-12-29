@@ -59,6 +59,11 @@ public class NacosEncryptAutoConfiguration implements ApplicationContextAware {
         if (applicationContext != null
                 && applicationContext.getEnvironment()
                         instanceof ConfigurableEnvironment environment) {
+            if (NacosConfigDataContextRefresher.consumeRecentlySynced(environment)) {
+                LOGGER.debug(
+                        "本轮 ConfigData 刷新已同步完成 Nacos 解密覆盖层更新，跳过重复解密，变更的配置键: {}", event.getKeys());
+                return;
+            }
             if (!NacosEncryptPropertiesResolver.isAnyPrefixBound(environment)) {
                 ConfigDecryptProcessor.clearDecryptedPropertySources(environment);
                 LOGGER.debug("检测到配置变更但未配置 Nacos 加密前缀，已清理解密覆盖层，变更的配置键: {}", event.getKeys());

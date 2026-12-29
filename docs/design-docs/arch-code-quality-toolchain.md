@@ -3,6 +3,7 @@ id: code-quality-toolchain
 status: verified
 owner: YoungerYang-Y
 created: 2026-11-02
+updated: 2026-12-29
 ---
 
 # 代码质量工具链与定位
@@ -61,7 +62,7 @@ flowchart LR
 
 ### 严格与报告
 
-Parent 发布的公共默认是“执行时只报告”：`pmd.failOnViolation`、`cpd.failOnViolation` 均为 `false`，`dev`、`prod` 跳过，`precheck`、`ci` 执行。本仓库在直接继承 Parent 的 Common 与全部 Starter 的 POM 中各自把两个属性设为 `true`（`mimir-boot-starters` 只是聚合器，属性不会被继承），完整验收会拒绝漏设或放宽。下游从报告切换为阻断是显式选择；若将来要改变下游默认值，按破坏性变更走版本说明。
+Parent 发布的公共默认是“执行时只报告”：`pmd.failOnViolation`、`cpd.failOnViolation` 均为 `false`，`dev`、`prod` 跳过，`precheck`、`ci` 执行。本仓库在直接继承 Parent 的 Common 与全部 Starter 的 POM 中各自把两个属性设为 `true`（同时设置 `pmd.skipPmdError=false`，`mimir-boot-starters` 只是聚合器，属性不会被继承），完整验收会拒绝漏设或放宽。下游从报告切换为阻断是显式选择；若将来要改变下游默认值，按破坏性变更走版本说明。
 
 Parent 分别由 `pmd`、`test-pmd` execution 读取 Maven 实际主、测试源码根，共用 PMD 原生开关；主源码使用 51 条生产规则，测试使用 16 条测试规则。两者都检查私有方法和构造器的未使用形参。其中 10 条 XPath 规则覆盖占位形参（主/测试）、引用可见性、参数锁、类名比较、墙钟耗时运算（主/测试）、直接修改 MDC 和两类 AssertJ 断言。生产 `CognitiveComplexity` 从 16 起报告（Sonar 允许 15；此处仅为阈值贴近，不表示 PMD 与 Sonar 全面等价）；生产规则还新增重复字面量、空方法体/构造器体内注释及 try-with-resources 检查。测试规则新增空方法体/构造器体内注释及 try-with-resources 检查，不启用重复字面量和复杂度规则。空实现规则检查方法体内注释，与 Javadoc 要求不同，private 构造器默认排除。CPD 同样分别比较主、测试源码，阈值均为 100 tokens，规则清单见[规则模块](../../mimir-boot-code-quality/README.md#规则边界与替换)。
 
@@ -95,7 +96,7 @@ Parent 的 `pluginManagement` 在 Flatten 时原样保留属性引用，插件�
 
 用户于 2026-11-02 确认工具选型、严格/报告分层、Spotless/JaCoCo 统一治理不合并实现，以及新增规则 jar 模块并入 v2.4.0；决策编号见[版本级 brainstorm](../archive/v2.4.0/brainstorm.md#决策日志) D-102～D-108；同日以 D-109 撤销 Checkstyle，由 PMD 接管注释与命名。静态实施要求见[需求计划](../archive/v2.4.0/code-quality-toolchain/plan.md)。本地完整门禁与发布前隔离验收已通过，结果与未覆盖边界见[版本记录](../archive/v2.4.0/release.md#代码质量工具链实施2026-11-06)；`verified` 不表示正式发布或生产验收。
 
-2026-11-06 用户在接入方案与审查后确认实施独立插件入口（D-110），调整报告路径、规则覆盖入口和版本配对约束；详见[接入设计](../archive/v2.4.0/code-quality-toolchain/design.md#分叉配置问题与接入方案)。最小原型验证不替代正式交付。
+2026-11-06 用户在接入方案与审查后确认实施独立插件入口（D-110），调整报告路径、规则覆盖入口和版本配对约束；详见[接入设计](../archive/v2.4.0/code-quality-toolchain/design.md#分叉配置问题与接入方案)。该方案已随 v2.4.0 正式发布并归档（交付记录见 [v2.4.0 版本记录](../archive/v2.4.0/release.md)）；v2.5.0 进一步扩充了 `AvoidDirectMdcMutation`、`AvoidWallClockElapsedTime`、`UncommentedEmptyMethodBody`、`UncommentedEmptyConstructor` 与 `UseTryWithResources` 等规则并同步门禁静态契约。
 
 ## 相关文档
 

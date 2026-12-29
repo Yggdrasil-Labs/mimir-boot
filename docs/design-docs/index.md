@@ -18,9 +18,9 @@ RFC 记录重要变更的背景、备选方案、取舍和批准依据，关联�
 
 | 决策 | 用途与阅读边界 |
 |---|---|
-| [标准调用链的模块边界与观测归属](./arch-distributed-tracing.md) | v2.5.0 追踪提案，定义可选依赖、各协议的 Span 所有者及导出边界，已进入实施。 |
-| [文档体系与质量门禁治理](./arch-docs-quality-governance.md) | 文档分层与检查体系的设计依据；已完成约定本地落地验证，证据及外部未验证范围见关联需求；日常维护规则见项目规范。 |
-| [代码质量工具链与定位](./arch-code-quality-toolchain.md) | PMD、CPD、ArchUnit 的职责与独立插件入口已完成本地及发布前隔离验证；结果与未覆盖边界见 v2.4.0 版本记录，未正式发布。 |
+| [标准调用链的模块边界与观测归属](./arch-distributed-tracing.md) | v2.5.0 追踪架构方案，定义可选依赖、各协议的 Span 所有者及导出边界；主体实现已合入 `develop`/`main` 并完成本地候选验证，远端 CI 与正式发布待执行。 |
+| [文档体系与质量门禁治理](./arch-docs-quality-governance.md) | 文档分层与检查体系的设计依据，已随 v2.3.0 落地归档并在后续版本持续扩展静态契约；日常维护规则见项目规范。 |
+| [代码质量工具链与定位](./arch-code-quality-toolchain.md) | PMD、CPD、ArchUnit 的职责与独立插件入口已随 v2.4.0 正式发布并归档；交付证据与剩余边界见[v2.4.0 版本记录](../archive/v2.4.0/release.md)。 |
 | [Nacos 刷新属性源归属与删除](./arch-nacos-refresh-sources.md) | TD-039 的 ConfigData 委托与默认刷新器同步方案已完成本地及指定真实服务验收，按约定框架范围关闭；实际消费者迁移由 [TD-047](../active/tech-debt-tracker.md#td-047-nacos-消费者迁移)独立跟踪。 |
 
 状态沿用现有模型：`draft` 表示尚未完成落地验证，`verified` 表示已完成对应验证，`stale` 表示需要重新核对。是否获批查阅正文，状态不替代批准记录或任务进度。

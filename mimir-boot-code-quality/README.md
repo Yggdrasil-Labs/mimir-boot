@@ -68,7 +68,7 @@ BOM 不管理插件依赖版本，也不自动启用检查。以下为仅检查�
 
 ## 规则边界与替换
 
-`main-ruleset.xml` 直接定义 51 条生产规则，检查公开类型和方法的 Javadoc、Java 命名和常见坏味道。`CognitiveComplexity` 的 `reportLevel` 为 16；PMD 从 16 起报告，阈值贴近 Sonar 允许 15 的设置，但不代表两者规则或计算结果全面等价。`AvoidDuplicateLiterals` 仅对长度至少 5、重复达到 3 次的字面量报告，并跳过注解。`UncommentedEmptyMethodBody` 与 `UncommentedEmptyConstructor` 检查空方法体/构造器体内是否有注释；这是方法体内注释检查，与 Javadoc 要求不同，private 构造器默认排除。另启用 `UseTryWithResources`。扫描范围由 Maven 实际源码根决定，支持自定义目录与追加源码根；规则 XML 不过滤路径。默认排除 `target/generated-sources`，CPD 阈值为 100 tokens。
+`main-ruleset.xml` 直接定义 51 条生产规则，检查公开类型和方法的 Javadoc、Java 命名和常见坏味道。`CognitiveComplexity` 的 `reportLevel` 为 16、`CyclomaticComplexity` 的方法报告阈值为 15；PMD 从 16 起报告认知复杂度，阈值贴近 Sonar 允许 15 的设置，但不代表两者规则或计算结果全面等价。`AvoidDuplicateLiterals` 仅对长度至少 5、重复达到 3 次的字面量报告，并跳过注解。`UncommentedEmptyMethodBody` 与 `UncommentedEmptyConstructor` 检查空方法体/构造器体内是否有注释；这是方法体内注释检查，与 Javadoc 要求不同，private 构造器默认排除。另启用 `UseTryWithResources`。扫描范围由 Maven 实际源码根决定，支持自定义目录与追加源码根；规则 XML 不过滤路径。默认排除 `target/generated-sources`，CPD 阈值为 100 tokens。
 
 `test-ruleset.xml` 通过 `test-pmd` 入口检查 Maven 实际测试源码根，排除 `target/generated-test-sources`，启用 16 条规则。新增空方法体/构造器体内注释检查和 `UseTryWithResources`；测试规则集不启用 `AvoidDuplicateLiterals` 与复杂度规则。
 
@@ -81,7 +81,7 @@ BOM 不管理插件依赖版本，也不自动启用检查。以下为仅检查�
 | 主源码 | `AvoidParameterMonitor` | 报告直接用当前方法或构造器形参加锁的同步块，保留私有监视器 |
 | 主源码 | `AvoidClassNameComparison` | 报告 `Class.getName()` 与字符串字面量直接调用 `equals` 的两种方向。可选依赖应在可见的类加载器内解析后比较类型 |
 | 主源码 | `AvoidWallClockElapsedTime` | 报告 `System.currentTimeMillis()` 参与数值加减运算的耗时或超时计算；日历时间戳赋值和字符串拼接不受影响，拼接中嵌套的数值运算仍检查。请改用 `System.nanoTime()` |
-| 主源码 | `AvoidDirectMdcMutation` | 报告直接调用 `org.slf4j.MDC` 写方法（`put`/`remove`/`clear`/`setContextMap`）及对应方法引用。请改用 `com.yggdrasil.labs.common.util.MdcScope`，底层门面与兼容入口须加行级豁免说明 |
+| 主源码 | `AvoidDirectMdcMutation` | 报告直接调用 `org.slf4j.MDC` 的全部 7 个写方法（`put`/`putCloseable`/`remove`/`clear`/`setContextMap`/`pushByKey`/`popByKey`）及对应方法引用。请改用 `com.yggdrasil.labs.common.util.MdcScope`（无 `common` 依赖的 `starter-tracing` 内部由 `TraceMdcScope` 承载），底层门面与兼容入口须加行级豁免说明 |
 | 测试源码 | `AvoidPlaceholderParameter` | 与主源码相同，检查私有测试辅助方法和构造器，排除 lambda 参数和非私有入口 |
 | 测试源码 | `AvoidSelfAssertion` | 报告 AssertJ `Assertions.assertThat(x)` 直接对同一变量调用 `isEqualTo`、`isNotEqualTo`、`isSameAs` 或 `isNotSameAs` |
 | 测试源码 | `AvoidUnrelatedObjectAssertion` | 报告 AssertJ 对具体类型的值与 `new Object()` 直接做相等或不等断言。验证代理的 `equals` 契约时应实际调用该方法 |
@@ -94,7 +94,7 @@ BOM 不管理插件依赖版本，也不自动启用检查。以下为仅检查�
 上述规则只检查列出的写法。测试使用 `allSatisfy` 时应保证集合非空，已有独立长度断言的情况不额外要求链式断言。跨语句分析和新代码可靠性评级仍由 SonarCloud 执行。
 
 - 测试断言与声明：`UnnecessaryBooleanAssertion`、`DetachedTestCase`、`SimplifiableTestAssertion`、`JUnit5TestShouldBePackagePrivate`。
-- 通用错误：`UnusedFormalParameter`、`UnusedLocalVariable`、`BrokenNullCheck`、`EmptyCatchBlock`、`ImplicitSwitchFallThrough`。
+- 通用错误与资源管理：`AvoidUnusedPrivateParameter`（基于 `UnusedFormalParameter`）、`UnusedLocalVariable`、`BrokenNullCheck`、`EmptyCatchBlock`、`ImplicitSwitchFallThrough`、`UncommentedEmptyMethodBody`、`UncommentedEmptyConstructor`、`UseTryWithResources`。
 
 Parent 的两个 PMD 执行共用 `pmd.skip` 与 `pmd.failOnViolation`：默认跳过，启用后默认只报告；CPD 的主、测试检查也共用 `cpd.skip` 与 `cpd.failOnViolation`，分别比较各自源码，阈值均为 100 tokens。仅关闭测试检查时，分别将 `test-pmd`、`test-cpd` execution 的 `phase` 设为 `none`。
 

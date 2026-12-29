@@ -416,14 +416,16 @@ export async function runDocsCheck({ root, files = [], mode = 'format', reportPa
                 linksModule = null;
             }
             if (linksModule) {
+                let linkResult = null;
                 try {
-                    appendResult(report, await linksModule.checkLinks({ root: resolvedRoot, files: resolvedFiles, policy }));
+                    linkResult = await linksModule.checkLinks({ root: resolvedRoot, files: resolvedFiles, policy });
+                    appendResult(report, linkResult);
                 } catch (error) {
                     appendResult(report, dependencyError('internal-links', error));
                 }
                 try {
                     const navigationModule = await import('./checks/navigation.mjs');
-                    appendResult(report, await navigationModule.checkNavigation({ root: resolvedRoot, files: resolvedFiles, policy }));
+                    appendResult(report, await navigationModule.checkNavigation({ root: resolvedRoot, files: resolvedFiles, policy, linkResult }));
                 } catch (error) {
                     appendResult(report, dependencyError('navigation', error));
                 }

@@ -408,6 +408,18 @@ class AssertUtilsTest {
     }
 
     @Test
+    void testAssertLogContains_NullExpectedOrNullMessageThrowsAssertionError() {
+        logger.info("hello");
+        ILoggingEvent event = appender.list.get(0);
+        assertThrows(AssertionError.class, () -> AssertUtils.assertLogContains(event, null));
+
+        ch.qos.logback.classic.spi.LoggingEvent emptyEvent =
+                new ch.qos.logback.classic.spi.LoggingEvent();
+        assertThrows(
+                AssertionError.class, () -> AssertUtils.assertLogContains(emptyEvent, "hello"));
+    }
+
+    @Test
     void testAssertLogStatus_Success() {
         logger.info("Request completed with Status=[200]");
         ILoggingEvent event = appender.list.get(0);

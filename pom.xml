@@ -1,4 +1,4 @@
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" child.project.url.inherit.append.path="false">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.github.yggdrasil-labs</groupId>
@@ -84,7 +84,7 @@
     </licenses>
 
     <!-- SCM 信息 -->
-    <scm>
+    <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false" child.scm.url.inherit.append.path="false">
         <connection>${project.scm.connection}</connection>
         <developerConnection>${project.scm.developerConnection}</developerConnection>
         <url>${project.scm.url}</url>
@@ -235,7 +235,7 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- Maven Deploy Plugin - 跳过根聚合项目的部署 -->
+            <!-- Maven Deploy Plugin - 默认跳过部署；发布时通过 -Dmaven.deploy.skip=false 统一开启根及子模块部署 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-deploy-plugin</artifactId>
@@ -275,7 +275,7 @@
                 </plugins>
             </build>
         </profile>
-        <!-- CI Profile: 用于 CI/CD 环境，跳过 GPG 签名等操作 -->
+        <!-- CI Profile: 用于 CI/CD 环境，沿用全局 gpg.skip 签名开关 -->
         <profile>
             <id>ci</id>
             <build>
@@ -288,7 +288,7 @@
                             <skip>${gpg.skip}</skip>
                         </configuration>
                         <executions>
-                            <!-- 覆盖默认的 sign-artifacts execution，确保在 CI 环境中跳过签名 -->
+                            <!-- 与默认 sign-artifacts execution 合并，继续沿用全局 gpg.skip 开关。 -->
                             <execution>
                                 <id>sign-artifacts</id>
                                 <phase>verify</phase>

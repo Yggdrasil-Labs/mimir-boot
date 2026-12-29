@@ -200,6 +200,15 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/v{0}', github.event.inputs.version) || github.ref }}
 
+      # Central Publisher 与 Maven 3.10 staging 元数据布局兼容保护（0.11.0 曾混入 local metadata/tracking 文件；
+      # 升级至 0.12.0 后在完成 Maven 3.10 真实 Central 发布回归前，仅此发布任务仍先切换 Wrapper 至 3.9.16）。
+      - name: Select Maven compatible with Central Publisher
+        run: |
+          set -euo pipefail
+          chmod +x mvnw
+          sed -i 's|^distributionUrl=.*|distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.zip|' .mvn/wrapper/maven-wrapper.properties
+          ./mvnw --version
+
       - name: Prepare Maven release
         id: prepare
         uses: ./.github/actions/maven-release-prepare
@@ -236,51 +245,43 @@ jobs:
 
       - name: Configure Maven for Central Portal
         run: |
+          set -euo pipefail
           mkdir -p ~/.m2
-          cat > ~/.m2/settings.xml << EOF
+          (
+            umask 077
+            cat > ~/.m2/settings.xml << 'EOF'
           <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
                     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                     xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
             <servers>
               <server>
                 <id>central</id>
-                <username>$MAVEN_CENTRAL_USERNAME</username>
-                <password>$MAVEN_CENTRAL_PASSWORD</password>
+                <username>${env.MAVEN_CENTRAL_USERNAME}</username>
+                <password>${env.MAVEN_CENTRAL_PASSWORD}</password>
               </server>
             </servers>
           </settings>
           EOF
-        env:
-          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-
-      # Publisher 0.11.0 未清理 Maven 3.10 生成的 local metadata/tracking 文件，导致 bundle 校验失败。
-      # 仅此发布任务切换 Wrapper；普通构建与消费者门禁继续使用仓库默认 Maven。
-      - name: Select Maven compatible with Central Publisher
-        run: |
-          set -euo pipefail
-          sed -i 's|^distributionUrl=.*|distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.zip|' .mvn/wrapper/maven-wrapper.properties
-          ./mvnw --version
+          )
 
       - name: Publish to Maven Central
         id: publish
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           VERSION: ${{ steps.prepare.outputs.version }}
         run: |
           set -euo pipefail
           log_file="$RUNNER_TEMP/maven-central-publish.log"
           echo "Publishing to Maven Central with version: $VERSION"
           # 激活 maven-central profile，使 central-publishing-maven-plugin（extensions=true）接管 deploy
-          # -Dmaven.deploy.skip=false 覆盖 mimir-boot-parent 的默认值
+          # -Dmaven.deploy.skip=false 覆盖 mimir-boot-parent 的默认值；口令经 settings.xml / 环境变量注入，不出现在命令行参数
           set +e
           ./mvnw -B -Dmaven.test.skip=true -Drevision="$VERSION" \
             -P maven-central \
             -Dmaven.deploy.skip=false \
             -Dgpg.skip=false \
-            -Dgpg.passphrase="${GPG_PASSPHRASE}" \
             clean deploy 2>&1 | tee "$log_file"
           publish_status=${PIPESTATUS[0]}
           set -e
@@ -535,11 +536,12 @@ jobs:
             fi
           fi
           
-          # 使用 multiline output
+          # 使用随机分隔符写入 multiline output，防止 CHANGELOG 内容包含静态 EOF 行触发输出注入
+          EOF_DELIM="EOF_$(openssl rand -hex 16)"
           {
-            echo "release_notes<<EOF"
+            echo "release_notes<<${EOF_DELIM}"
             echo "$RELEASE_NOTES"
-            echo "EOF"
+            echo "${EOF_DELIM}"
           } >> "$GITHUB_OUTPUT"
           
           echo "Release notes prepared (first 300 chars):"

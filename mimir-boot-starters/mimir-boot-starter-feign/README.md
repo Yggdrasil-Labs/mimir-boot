@@ -1,4 +1,4 @@
-# mimir-boot-starter-feign
+# Mimir Boot Starter Feign
 
 Feign 接入层，基于 RPC Core 统一调用钩子与上下文传播，治理/观测/安全能力由外部 Starter（log/metrics/security/governance 等）按需接入。
 
@@ -15,19 +15,20 @@ Feign 接入层，基于 RPC Core 统一调用钩子与上下文传播，治理/
 
 ## 快速开始指南
 
-1) 引入依赖
+1. 引入依赖
 
-    ```xml
-    <dependency>
-      <groupId>io.github.yggdrasil-labs</groupId>
-      <artifactId>mimir-boot-starter-feign</artifactId>
-      <version>YOUR_RELEASE_VERSION</version>
-    </dependency>
-    ```
+   ```xml
+   <dependency>
+     <groupId>io.github.yggdrasil-labs</groupId>
+     <artifactId>mimir-boot-starter-feign</artifactId>
+   </dependency>
+   ```
 
-2) 使用 `@FeignClient` 前，在应用启动类或配置类上添加 `@EnableFeignClients` 扫描 Client 接口
+   已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
-3) （可选）实现 `RpcHook` / `RpcTracerBridge` Bean，自动参与调用链
+2. 使用 `@FeignClient` 前，在应用启动类或配置类上添加 `@EnableFeignClients` 扫描 Client 接口
+
+3. （可选）实现 `RpcHook` / `RpcTracerBridge` Bean，自动参与调用链
 
 ## 配置说明
 
@@ -103,5 +104,6 @@ spring:
 
 ## 相关文档
 
-- RPC 核心：`mimir-boot-starter-rpc-core`
-- Dubbo 接入：`mimir-boot-starter-dubbo`
+- RPC 核心：[`mimir-boot-starter-rpc-core`](../mimir-boot-starter-rpc-core/README.md)
+- Dubbo 接入：[`mimir-boot-starter-dubbo`](../mimir-boot-starter-dubbo/README.md)
+- 链路追踪：[`mimir-boot-starter-tracing`](../mimir-boot-starter-tracing/README.md)

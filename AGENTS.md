@@ -14,7 +14,7 @@ Mimir Boot 是 Yggdrasil-Labs 的 Java 企业级基础框架仓库，面向内�
 4. 默认保持向后兼容，不静默修改公共配置语义、发布结构、公开接口或依赖体系。
 5. 多文件变更、新功能、重构、架构/性能/安全相关调整，先给计划再实施。单文件局部调整、纯文档小修可直接执行。
 6. 所有回复、计划、说明、代码注释使用简体中文，代码标识符和专有名词除外。
-7. WSL 中如需 Node 运行时，先 `source ~/.nvm/nvm.sh`。
+7. 工程检查脚本默认使用 Maven 托管的 `.maven-node` 运行时；WSL 中如需手动使用宿主机 Node，优先使用 `mise` 管理的运行时，或按本机环境执行 `source ~/.nvm/nvm.sh`。
 8. 修改 `tools/` 前必须读取并遵守[工具准入约束](./tools/engineering/README.md#保留范围)。最终只保留项目全局、跨需求和跨版本长期实际使用的正式工程脚本及必要支持文件；独立 test/spec 脚本、测试目录及专用 fixture 禁令已由 `bash scripts/engineering.sh contracts`（`verify-contracts.mjs`）静态拦截。仍须人工评审语义级一次性验收、迁移、排障或实施过程逻辑，不得嵌入既有通用工具，写入前须在当次变更说明中写明长期职责与实际复用入口。
 9. 日常在 `develop` 开发，经 PR 合入 `main`；发布后版本回写沿用现有自动直推流程。检查与分支同步见[分支与合并](./docs/engineering/development.md#分支与合并)。
 

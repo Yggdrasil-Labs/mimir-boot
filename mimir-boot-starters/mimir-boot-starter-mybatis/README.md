@@ -21,9 +21,10 @@
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-starter-mybatis</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 **注意**：
 
@@ -178,7 +179,7 @@ public class User {
 
 #### 自定义审计提供器
 
-默认使用 "system" 作为审计主体，可通过实现 `AuditorProvider` 接口自定义：
+默认使用 `"system"` 作为审计主体，可通过实现 `AuditorProvider` 接口自定义：
 
 ```java
 import com.yggdrasil.labs.mybatis.audit.AuditorProvider;
@@ -196,6 +197,12 @@ public class UserAuditorProvider implements AuditorProvider {
 }
 ```
 
+**填充与降级语义**：
+
+- 插入时通过 `strictInsertFill` 填充 `createTime`、`updateTime`、`createBy`、`updateBy`，若业务代码已显式赋非 `null` 值则保留业务值。
+- 更新时通过 `setFieldValByName` 强制刷新 `updateTime` 与 `updateBy` 为当前时间与当前审计人，避免实体携带历史更新值导致未刷新。
+- 若自定义 `AuditorProvider.currentAuditor()` 返回 `null`/空白或抛出异常，处理器会自动降级为 `"system"` 并记录告警日志，不阻断业务写库。
+
 ### 3. 字段加解密
 
 #### 启用加密功能
@@ -210,7 +217,7 @@ mimir:
       crypto-key: ${MYBATIS_CRYPTO_KEY}  # Base64 编码的 128/192/256 位稳定 AES 密钥（启用时必填）
 ```
 
-> ⚠️ **注意**：如果不启用加密功能，即使字段上配置了 `typeHandler = StringCryptoTypeHandler.class`，也不会生效。
+> ⚠️ **注意**：`StringCryptoTypeHandler`、`LongCryptoTypeHandler`、`IntegerCryptoTypeHandler` 仅在启用加密功能（`crypto-enabled: true`）时由自动配置注册为 Spring Bean，且不提供无参构造器。若未启用加密功能却在实体字段上保留 `typeHandler = StringCryptoTypeHandler.class`，MyBatis-Plus 在启动初始化字段映射时会尝试无参实例化并快速失败（抛出 `TypeException`）。此外，`CryptoUtils.encrypt` 对 `null` 或空字符串 `""` 原样返回不加密；数据库列中若存有 `null` 或空字符串 `""`（含通过 `StringCryptoTypeHandler` 写入 `""` 落库后的值），读取时均统一返回 `null`。
 
 #### 使用加密 TypeHandler
 
@@ -289,7 +296,7 @@ mimir:
 
 #### 敏感信息脱敏
 
-使用 `@SensitiveField` 注解标记敏感字段，日志输出时自动脱敏：
+使用 `@SensitiveField` 注解标记参数对象（Entity/DTO/Query 或编译到字段上的 Record 组件）的敏感字段，日志输出时自动脱敏；**注意**：运行时脱敏仅扫描参数对象的字段（`ElementType.FIELD`），直接标注在 Mapper 接口或普通方法形参（`ElementType.PARAMETER`）上不会触发 SQL 日志脱敏。
 
 ```java
 import com.yggdrasil.labs.mybatis.annotation.SensitiveField;
@@ -310,15 +317,17 @@ public class UserQuery {
 
 对于参数 `Map`（包括多个 `@Param` 参数），`password`、`passwd`、`pwd`、`token`、`access_token`、`refresh_token`、`id_token`、`secret`、`client_secret`、`authorization` 和 `api_key` 会自动替换为 `****`。参数名不区分大小写，并兼容 `_`、`-` 分隔；其他敏感字段仍应使用 `@SensitiveField` 显式标注。
 
+除参数脱敏外，`SQL.JSON` 还会经 `SqlTextMasker` 对 SQL 文本中上述敏感列名的内联字面量赋值或比较（`=`、`:=`，覆盖单/双引号转义、PostgreSQL `$tag$...$tag$`、字面量拼接与 MySQL 可执行注释 `/*!...*/`）替换为 `****`。参数对象与嵌套 `Map` 的递归脱敏上限为 5 层，超出上限或检测到循环引用时均返回对象的身份简略字符串 `"<SimpleClassName>@<identityHashHex>"`。
+
 **支持的脱敏策略**：
 
 | 策略 | 说明 | 示例 |
 |------|------|------|
 | `ALL` | 全部脱敏 | `13812345678` → `****` |
-| `PHONE` | 保留前3位后4位 | `13812345678` → `138****5678` |
-| `ID_CARD` | 保留前6位后4位 | `110101199001011234` → `110101****1234` |
-| `BANK_CARD` | 保留前4位后4位 | `6222021234567890` → `6222****7890` |
-| `EMAIL` | 邮箱脱敏 | `user@example.com` → `u****@example.com` |
+| `PHONE` | 标准 11 位保留前 3 位后 4 位；非标准长度保守保留前 3 位后 2 位，过短值整体替换为 `****` | `13812345678` → `138****5678` |
+| `ID_CARD` | 标准 15/18 位保留前 6 位后 4 位；非标准长度保守保留前 4 位后 4 位，过短值整体替换为 `****` | `110101199001011234` → `110101****1234` |
+| `BANK_CARD` | 标准 16/19 位保留前 4 位后 4 位；非标准长度保守保留前 3 位后 3 位，过短值整体替换为 `****` | `6222021234567890` → `6222****7890` |
+| `EMAIL` | 邮箱脱敏（`@` 前仅 1 位或非法邮箱整体替换为 `****`） | `user@example.com` → `u****@example.com` |
 | `CUSTOM` | 自定义替换字符 | 使用 `@SensitiveField` 的 `replacement` 属性指定 |
 
 #### 慢 SQL 日志
@@ -350,16 +359,31 @@ mimir:
 import javax.sql.DataSource;
 import org.apache.ibatis.plugin.Interceptor;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.type.TypeHandler;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 
 @Bean
-SqlSessionFactory sqlSessionFactory(DataSource dataSource, Interceptor[] interceptors)
+SqlSessionFactory sqlSessionFactory(
+        DataSource dataSource,
+        ObjectProvider<Interceptor> interceptorsProvider,
+        ObjectProvider<TypeHandler<?>> typeHandlersProvider)
         throws Exception {
     MybatisSqlSessionFactoryBean factory = new MybatisSqlSessionFactoryBean();
     factory.setDataSource(dataSource);
-    // 完整数组同时保留 MybatisPlusInterceptor 等其他插件
-    factory.setPlugins(interceptors);
+    Interceptor[] interceptors =
+            interceptorsProvider.orderedStream().toArray(Interceptor[]::new);
+    if (interceptors.length > 0) {
+        // 完整数组同时保留 MybatisPlusInterceptor、SlowSqlInterceptor 等插件
+        factory.setPlugins(interceptors);
+    }
+    TypeHandler<?>[] typeHandlers =
+            typeHandlersProvider.orderedStream().toArray(TypeHandler<?>[]::new);
+    if (typeHandlers.length > 0) {
+        // 启用字段加解密时，一并注入 Spring 托管的加密 TypeHandler；未启用时为空不报错
+        factory.setTypeHandlers(typeHandlers);
+    }
     return factory.getObject();
 }
 ```
@@ -397,6 +421,8 @@ public class UserController {
     }
 }
 ```
+
+> **安全边界**：`PageConverters.toMybatisPage(PageRequest)` 仅复制并校验 `pageIndex`、`pageSize`（含 `getOffset()` 的 `Long` 溢出检查），**不会**自动将 `PageRequest.orderBy` / `orderDirection` 转换为 MyBatis-Plus `OrderItem`，以避免未经白名单校验的外部排序列名引发 SQL 注入。需要动态排序时，请在业务或持久层完成允许列白名单映射后显式调用 `page.addOrder(...)` 或 `LambdaQueryWrapper.orderBy*`。
 
 #### 转换为 COLA 分页
 
@@ -496,8 +522,8 @@ mybatis-plus:
 
 ```java
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.extension.service.IService;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.IService;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import org.apache.ibatis.annotations.Mapper;
 
 // 1. 实体类
@@ -584,7 +610,7 @@ public class UserService {
         return userMapper.selectList(
             new LambdaQueryWrapper<User>()
                 .eq(User::getStatus, "ACTIVE")
-                .orderByDesc(User::getCreatedTime)
+                .orderByDesc(User::getCreateTime)
         );
     }
     
@@ -592,7 +618,7 @@ public class UserService {
         userMapper.delete(
             new LambdaQueryWrapper<User>()
                 .eq(User::getStatus, "INACTIVE")
-                .lt(User::getUpdatedTime, LocalDateTime.now().minusMonths(6))
+                .lt(User::getUpdateTime, LocalDateTime.now().minusMonths(6))
         );
     }
 }
@@ -600,87 +626,14 @@ public class UserService {
 
 ## 最佳实践
 
-### 1. 实体类设计
+- **实体类与审计字段**：统一使用 `createBy`、`createTime`、`updateBy`、`updateTime` 命名并标注 `@TableField(fill = ...)`，按需配合 `@TableLogic` 与 `@Version`（完整实体示例见[2. 审计字段自动填充](#2-审计字段自动填充)与[完整的 CRUD 示例](#完整的-crud-示例)）。
+- **字段加解密边界**：仅在 `crypto-enabled: true` 且配置稳定密钥（或 `CryptoKeyProvider`）时在实体字段指定 `*CryptoTypeHandler`，同时开启 `@TableName(..., autoResultMap = true)` 并预留足够字符列宽（详见[3. 字段加解密](#3-字段加解密)）。
+- **SQL 日志脱敏**：对包含手机号、身份证号、邮箱等敏感数据的查询对象/实体字段统一标注 `@SensitiveField`，避免将未脱敏明文直接拼入动态 SQL（详见[敏感信息脱敏](#敏感信息脱敏)）。
+- **分页与安全排序**：使用 `PageConverters.toMybatisPage` / `toPageResult` 对接通用分页模型；动态排序前必须在业务层做允许列白名单映射，禁止直接拼接 `PageRequest.orderBy`（详见[5. 分页工具类](#5-分页工具类)）。
 
-```java
-@TableName("sys_user")
-public class User {
-    @TableId(type = IdType.AUTO)
-    private Long id;
-    
-    // 业务字段
-    private String username;
-    private String email;
-    
-    // 审计字段（推荐统一命名）
-    @TableField(fill = FieldFill.INSERT)
-    private String createBy;
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private String updateBy;
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-    
-    // 逻辑删除字段（可选）
-    @TableLogic
-    private Integer deleted;
-    
-    // 乐观锁字段（可选）
-    @Version
-    private Integer version;
-}
-```
+### 自定义拦截器
 
-### 2. 敏感字段处理
-
-```java
-public class User {
-    // 加密存储手机号
-    @TableField(typeHandler = StringCryptoTypeHandler.class)
-    private String phoneNumber;
-    
-    // 加密存储身份证号
-    @TableField(typeHandler = StringCryptoTypeHandler.class)
-    private String idCard;
-}
-```
-
-### 3. 日志脱敏
-
-```java
-public class UserQuery {
-    @SensitiveField(strategy = SensitiveField.MaskStrategy.PHONE)
-    private String phone;
-    
-    @SensitiveField(strategy = SensitiveField.MaskStrategy.ID_CARD)
-    private String idCard;
-}
-```
-
-### 4. 分页查询
-
-```java
-@GetMapping("/users")
-public PageResult<User> listUsers(
-    @RequestParam(defaultValue = "1") Long pageIndex,
-    @RequestParam(defaultValue = "10") Long pageSize,
-    @RequestParam(required = false) String keyword) {
-    
-    PageRequest pageRequest = new PageRequest(pageIndex, pageSize);
-    Page<User> page = PageConverters.toMybatisPage(pageRequest);
-    
-    LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<>();
-    if (StringUtils.hasText(keyword)) {
-        wrapper.like(User::getUsername, keyword);
-    }
-    
-    IPage<User> result = userMapper.selectPage(page, wrapper);
-    return PageConverters.toPageResult(result);
-}
-```
-
-### 5. 自定义拦截器
+如需扩展 MyBatis-Plus 内部拦截器，声明 `InnerInterceptor` Bean 即可参与自动装配：
 
 ```java
 import com.baomidou.mybatisplus.extension.plugins.inner.InnerInterceptor;
@@ -689,7 +642,7 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class MybatisConfig {
-    
+
     @Bean
     public InnerInterceptor customInterceptor() {
         return new CustomInterceptor();
@@ -709,13 +662,26 @@ public class MybatisConfig {
 2. 检查是否注册了自定义 `MetaObjectHandler`（会覆盖默认配置）
 
 ```java
-// 如果实体类字段名不同，需要自定义 MetaObjectHandler
+import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
+import java.time.LocalDateTime;
+import org.apache.ibatis.reflection.MetaObject;
+import org.springframework.stereotype.Component;
+
+// 如果实体类字段名不同，需要自定义 MetaObjectHandler（必须同时实现 insertFill 与 updateFill）
 @Component
 public class CustomMetaObjectHandler implements MetaObjectHandler {
     @Override
     public void insertFill(MetaObject metaObject) {
         strictInsertFill(metaObject, "creator", String.class, "system");
         strictInsertFill(metaObject, "createTime", LocalDateTime.class, LocalDateTime.now());
+    }
+
+    @Override
+    public void updateFill(MetaObject metaObject) {
+        // 注意：strictUpdateFill 在实体字段已有非 null 旧值时不会覆盖；
+        // 若需像内置 AuditMetaObjectHandler 一样在更新时强制刷新，请使用 setFieldValByName
+        strictUpdateFill(metaObject, "updater", String.class, "system");
+        strictUpdateFill(metaObject, "updateTime", LocalDateTime.class, LocalDateTime.now());
     }
 }
 ```
@@ -781,6 +747,7 @@ logging:
 
 - [Mimir Boot 项目主页](../../README.md) - 项目总体说明
 - [Mimir Boot Common](../../mimir-boot-common/README.md) - 公共组件说明（包含分页模型）
+- [Mimir Boot Starter Log](../mimir-boot-starter-log/README.md) - 日志启动器（`SQL.JSON` 与 `SQL.SLOW` 输出路由及预设配置）
 - [Mimir Boot Starter MyBatis Processor](../mimir-boot-starter-mybatis-processor/README.md) - MyBatis 编译期处理器（配合使用）
 
 ## 许可证

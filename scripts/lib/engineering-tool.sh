@@ -4,7 +4,7 @@ set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 tool_root="$project_root/tools/engineering"
 
-# 只有显式准备和 full 门禁可在线准备；quick 与快照仅读取匹配当前 POM/锁文件的缓存。
+# 显式准备与 full 门禁（含快照 full）可按需在线准备；quick（--verify）仅离线读取匹配当前 POM/锁文件的缓存。
 prepare_tool() (
     set -euo pipefail
     local operation="$1" origin common cache_root key cache temporary
@@ -34,15 +34,23 @@ prepare_tool() (
         mv "$temporary" "$cache" || return 2
         echo "工程工具缓存已准备：$key"
     else
+        if [[ -f "$cache_root/prepare.lock" ]]; then
+            exec 9<"$cache_root/prepare.lock" || return 2
+        else
+            mkdir -p "$cache_root" || return 2
+            exec 9<>"$cache_root/prepare.lock" || return 2
+        fi
+        flock -s 9 || return 2
         if [[ ! -f "$cache/checksums" ]]; then
-            if [[ "$operation" == --verify || -n "${QUALITY_ORIGIN_ROOT:-}" ]]; then
+            exec 9>&-
+            if [[ "$operation" == --verify ]]; then
                 echo '工程工具缓存缺失或锁文件已变化；请先运行 bash scripts/setup-dev.sh。' >&2
                 return 2
             fi
             prepare_tool --prepare || return 2
+            exec 9<"$cache_root/prepare.lock" || return 2
+            flock -s 9 || return 2
         fi
-        exec 9<"$cache_root/prepare.lock" || return 2
-        flock -s 9 || return 2
         (cd "$cache" && sha256sum --quiet -c checksums) || { echo '工程工具缓存损坏，请重新 --prepare。' >&2; return 2; }
         # 每个执行目录持有独立可变安装，避免 worktree/并发构建相互污染。
         mkdir -p "$tool_root" || return 2

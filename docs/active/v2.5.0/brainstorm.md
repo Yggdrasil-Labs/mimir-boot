@@ -1,8 +1,8 @@
 ---
 version: v2.5.0
-status: exploring
+status: confirmed
 created: 2026-11-28
-updated: 2026-12-01
+updated: 2026-12-29
 ---
 
 # v2.5.0 版本级 Brainstorm

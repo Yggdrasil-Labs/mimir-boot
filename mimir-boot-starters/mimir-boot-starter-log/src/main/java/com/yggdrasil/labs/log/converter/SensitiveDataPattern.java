@@ -31,25 +31,39 @@ public enum SensitiveDataPattern {
             "(?i)((?:secret|private_key|privateKey|secret_key|secretKey|access_key|accessKey|%73ecretKey|私钥)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** API Key 相关字段 */
-    API_KEY("api_key", "(?i)(apikey|api_key|app_key)\\s*[=:]\\s*['\"]?[^'\"\\s]+"),
+    API_KEY(
+            "api_key",
+            "(?i)((?:apikey|api_key|app_key)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** 账号相关字段 */
-    ACCOUNT("account", "(?i)(account|accountId|account_id|账号)\\s*[=:]\\s*['\"]?[^'\"\\s]+"),
+    ACCOUNT(
+            "account",
+            "(?i)((?:account|accountId|account_id|账号)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** 身份证相关字段 */
-    ID_CARD("id_card", "(?i)(idcard|id_card|身份证)\\s*[=:]\\s*['\"]?[^'\"\\s]+"),
+    ID_CARD(
+            "id_card",
+            "(?i)((?:idcard|id_card|身份证)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** 手机号相关字段 */
-    PHONE("phone", "(?i)(phone|mobile|tel|手机|电话)\\s*[=:]\\s*['\"]?[^'\"\\s]+"),
+    PHONE(
+            "phone",
+            "(?i)((?:phone|mobile|tel|手机|电话)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** 银行卡相关字段 */
-    BANK_CARD("bank_card", "(?i)(bankcard|bank_card|银行卡)\\s*[=:]\\s*['\"]?[^'\"\\s]+"),
+    BANK_CARD(
+            "bank_card",
+            "(?i)((?:bankcard|bank_card|银行卡)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** 邮箱相关字段 */
-    EMAIL("email", "(?i)(email|mail)\\s*[=:]\\s*['\"]?[^'\"\\s]+"),
+    EMAIL(
+            "email",
+            "(?i)((?:email|mail)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** 姓名相关字段 */
-    NAME("name", "(?i)(name|realname|真实姓名)\\s*[=:]\\s*['\"]?[^'\"\\s]+"),
+    NAME(
+            "name",
+            "(?i)((?:name|realname|真实姓名)\\\"?\\s*[=:])\\s*(?:\\\"[^\\\"]*\\\"|'[^']*'|[^,}\\]\\s]+)"),
 
     /** 纯身份证号（18位优先，再匹配15位） */
     ID_CARD_NUMBER("id_card_number", "\\d{18}|\\d{15}"),
@@ -60,8 +74,10 @@ public enum SensitiveDataPattern {
     /** 纯银行卡号（16-19位） */
     BANK_CARD_NUMBER("bank_card_number", "\\d{16,19}"),
 
-    /** 纯邮箱地址 */
-    EMAIL_ADDRESS("email_address", "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
+    /** 纯邮箱地址（左边界负向断言 + 占有量词消除超长无 @ 文本的多项式回溯） */
+    EMAIL_ADDRESS(
+            "email_address",
+            "(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]++@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
 
     private static final List<String> PASSWORD_KEYS =
             List.of("password", "pwd", "passwd", "%70assword", "密码");
@@ -102,6 +118,11 @@ public enum SensitiveDataPattern {
         return name;
     }
 
+    /**
+     * 获取参考正则表达式。
+     *
+     * <p>说明：内置 10 组字段型规则在 {@link SensitiveDataConverter} 运行时由键值扫描器执行；纯模式规则直接按本正则匹配。
+     */
     public String getPattern() {
         return pattern;
     }

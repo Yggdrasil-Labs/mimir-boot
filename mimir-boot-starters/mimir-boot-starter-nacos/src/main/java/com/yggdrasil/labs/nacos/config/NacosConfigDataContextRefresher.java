@@ -24,6 +24,7 @@ import com.yggdrasil.labs.nacos.decrypt.ConfigDecryptProcessor;
 public class NacosConfigDataContextRefresher extends ConfigDataContextRefresher {
 
     private static final String RELOAD_STATE = NacosConfigDataContextRefresher.class.getName();
+    private static final ThreadLocal<RefreshSyncFrame> ACTIVE_REFRESH_FRAME = new ThreadLocal<>();
     private StandardEnvironment reloadedEnvironment;
 
     public NacosConfigDataContextRefresher(
@@ -43,6 +44,32 @@ public class NacosConfigDataContextRefresher extends ConfigDataContextRefresher 
     }
 
     @Override
+    public synchronized Set<String> refreshEnvironment() {
+        RefreshSyncFrame previous = ACTIVE_REFRESH_FRAME.get();
+        ACTIVE_REFRESH_FRAME.set(new RefreshSyncFrame());
+        try {
+            return super.refreshEnvironment();
+        } finally {
+            if (previous == null) {
+                ACTIVE_REFRESH_FRAME.remove();
+            } else {
+                ACTIVE_REFRESH_FRAME.set(previous);
+            }
+        }
+    }
+
+    // 同一 ConfigurableEnvironment 实例在同一刷新栈帧内只需完成一次解密覆盖层同步，按对象身份识别。
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    static boolean consumeRecentlySynced(ConfigurableEnvironment environment) {
+        RefreshSyncFrame activeFrame = ACTIVE_REFRESH_FRAME.get();
+        if (activeFrame != null && activeFrame.syncedEnvironment == environment) {
+            activeFrame.syncedEnvironment = null;
+            return true;
+        }
+        return false;
+    }
+
+    @Override
     protected void updateEnvironment() {
         ConfigurableEnvironment environment = getContext().getEnvironment();
         List<PropertySource<?>> previous = new ArrayList<>();
@@ -59,6 +86,10 @@ public class NacosConfigDataContextRefresher extends ConfigDataContextRefresher 
                 new ConfigDecryptProcessor(properties).process(environment);
             } else {
                 ConfigDecryptProcessor.clearDecryptedPropertySources(environment);
+            }
+            RefreshSyncFrame activeFrame = ACTIVE_REFRESH_FRAME.get();
+            if (activeFrame != null) {
+                activeFrame.syncedEnvironment = environment;
             }
         } catch (RuntimeException | Error failure) {
             restorePropertySources(environment.getPropertySources(), previous);
@@ -115,6 +146,10 @@ public class NacosConfigDataContextRefresher extends ConfigDataContextRefresher 
         public Object getProperty(String name) {
             return null;
         }
+    }
+
+    private static final class RefreshSyncFrame {
+        private ConfigurableEnvironment syncedEnvironment;
     }
 
     private static void restorePropertySources(

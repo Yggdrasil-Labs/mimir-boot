@@ -12,7 +12,7 @@
     <packaging>pom</packaging>
 
     <name>Mimir Boot Starters</name>
-    <description>Mimir Boot Starter 集合模块，包含日志、异常处理、Web、MyBatis、Nacos 配置加密、测试等启动器</description>
+    <description>Mimir Boot Starter 集合模块，包含日志、链路追踪、异常处理、Web、MyBatis、编译期处理器、Nacos 配置加密、RPC 治理（Core/Dubbo/Feign）与测试启动器</description>
     <url>https://github.com/Yggdrasil-Labs/mimir-boot</url>
 
     <build>

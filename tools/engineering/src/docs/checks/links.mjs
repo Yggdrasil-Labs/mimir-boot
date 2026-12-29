@@ -20,9 +20,8 @@ function slugifyHeading(value) {
         .normalize('NFKC')
         .trim()
         .toLocaleLowerCase('en-US')
-        .replace(/[`*_~]/gu, '')
         .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-        .replace(/[\s_-]+/gu, '-');
+        .replace(/\s/gu, '-');
 }
 
 function inlineText(token) {
@@ -54,10 +53,14 @@ function extractExplicitAnchors(tokens) {
             continue;
         }
         const html = token.content || '';
-        const matcher = /<(?:a|span)\b[^>]*?(?:id|name)\s*=\s*(["'])(.*?)\1[^>]*>/giu;
-        let match;
-        while ((match = matcher.exec(html)) !== null) {
-            anchors.set(match[2], lineOf(token));
+        const tagMatcher = /<[a-z][a-z0-9-]*\b([^>]*)>/giu;
+        let tagMatch;
+        while ((tagMatch = tagMatcher.exec(html)) !== null) {
+            const attrMatcher = /\s(?:id|name)\s*=\s*(["'])(.*?)\1/giu;
+            let attrMatch;
+            while ((attrMatch = attrMatcher.exec(tagMatch[1])) !== null) {
+                anchors.set(attrMatch[2], lineOf(token));
+            }
         }
     }
     return anchors;
@@ -115,9 +118,16 @@ export function parseMarkdown(source) {
     const explicitAnchors = extractExplicitAnchors(tokens);
     const headings = extractHeadings(tokens);
     const anchors = new Map(explicitAnchors);
+    const slugCounts = new Map();
     for (const heading of headings) {
-        if (heading.slug) {
-            anchors.set(heading.slug, heading.line);
+        if (!heading.slug) {
+            continue;
+        }
+        const occurrence = slugCounts.get(heading.slug) || 0;
+        slugCounts.set(heading.slug, occurrence + 1);
+        const anchorName = occurrence === 0 ? heading.slug : `${heading.slug}-${occurrence}`;
+        if (!anchors.has(anchorName)) {
+            anchors.set(anchorName, heading.line);
         }
     }
     return {
@@ -293,5 +303,3 @@ export async function checkLinks({ root, files, policy = null }) {
         seenHeadings,
     };
 }
-
-export { isExternal, slugifyHeading };

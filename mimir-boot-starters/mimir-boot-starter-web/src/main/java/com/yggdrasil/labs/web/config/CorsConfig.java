@@ -49,30 +49,9 @@ public class CorsConfig {
         WebProperties.Cors corsConfig = webProperties.getCors();
         CorsConfiguration configuration = new CorsConfiguration();
 
-        List<String> allowedOrigins = corsConfig.getAllowedOrigins();
-        if (allowedOrigins == null || allowedOrigins.isEmpty()) {
-            throw new IllegalStateException("启用 CORS 时必须配置至少一个允许的 Origin");
-        }
-        configuration.setAllowedOrigins(allowedOrigins);
-
-        // 设置允许的 HTTP 方法
-        if (corsConfig.getAllowedMethods() != null && !corsConfig.getAllowedMethods().isEmpty()) {
-            corsConfig
-                    .getAllowedMethods()
-                    .forEach(
-                            method ->
-                                    configuration.addAllowedMethod(
-                                            method.toUpperCase(Locale.getDefault())));
-        }
-
-        // 设置允许的请求头
-        if (corsConfig.getAllowedHeaders() != null && !corsConfig.getAllowedHeaders().isEmpty()) {
-            if (corsConfig.getAllowedHeaders().contains("*")) {
-                configuration.addAllowedHeader("*");
-            } else {
-                corsConfig.getAllowedHeaders().forEach(configuration::addAllowedHeader);
-            }
-        }
+        configuration.setAllowedOrigins(resolveAllowedOrigins(corsConfig.getAllowedOrigins()));
+        applyAllowedMethods(configuration, corsConfig.getAllowedMethods());
+        applyAllowedHeaders(configuration, corsConfig.getAllowedHeaders());
 
         // 设置是否允许携带凭证
         configuration.setAllowCredentials(corsConfig.isAllowCredentials());
@@ -93,5 +72,42 @@ public class CorsConfig {
         source.registerCorsConfiguration("/**", configuration);
 
         return new CorsFilter(source);
+    }
+
+    private static List<String> resolveAllowedOrigins(List<String> rawOrigins) {
+        if (rawOrigins == null || rawOrigins.isEmpty()) {
+            throw new IllegalStateException("启用 CORS 时必须配置至少一个允许的 Origin");
+        }
+        return rawOrigins.stream().map(CorsConfig::normalizeOrigin).toList();
+    }
+
+    private static String normalizeOrigin(String origin) {
+        if (origin == null || origin.isBlank()) {
+            throw new IllegalStateException("启用 CORS 时允许的 Origin 列表不能包含空值或空白项");
+        }
+        return origin.trim();
+    }
+
+    private static void applyAllowedMethods(
+            CorsConfiguration configuration, List<String> allowedMethods) {
+        if (allowedMethods == null || allowedMethods.isEmpty()) {
+            return;
+        }
+        allowedMethods.stream()
+                .filter(method -> method != null && !method.isBlank())
+                .map(method -> method.trim().toUpperCase(Locale.ROOT))
+                .forEach(configuration::addAllowedMethod);
+    }
+
+    private static void applyAllowedHeaders(
+            CorsConfiguration configuration, List<String> allowedHeaders) {
+        if (allowedHeaders == null || allowedHeaders.isEmpty()) {
+            return;
+        }
+        if (allowedHeaders.contains("*")) {
+            configuration.addAllowedHeader("*");
+            return;
+        }
+        allowedHeaders.forEach(configuration::addAllowedHeader);
     }
 }

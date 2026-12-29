@@ -19,8 +19,9 @@ import com.yggdrasil.labs.common.constant.CommonConstants;
 public class LogMaskProperties {
 
     /**
-     * 启用的预置脱敏规则（按名称） 可用值：password, token, secret, api_key, account, id_card, phone, bank_card,
-     * email, name, id_card_number, phone_number, bank_card_number, email_address
+     * 启用的预置脱敏规则（按名称）；默认 logback-spring.xml 下未配置时为空列表，显式选择 container.xml 或 server.xml 预设且未配置本属性时缺省启用
+     * password, token, secret, api_key。可用值：password, token, secret, api_key, account, id_card,
+     * phone, bank_card, email, name, id_card_number, phone_number, bank_card_number, email_address
      */
     private List<String> enabledPatterns = new ArrayList<>();
 

@@ -4,24 +4,17 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Profile;
 
 /**
- * 测试自动配置类
+ * 历史兼容保留的空测试自动配置类。
  *
- * <p>提供测试环境的自动配置：
- *
- * <ul>
- *   <li>测试环境的特殊处理
- *   <li>测试专用的配置
- * </ul>
- *
- * <p>此配置类仅在 test profile 激活时生效
+ * <p>仅在 {@code test} profile 激活时加载，当前不注册任何 Bean，保留仅为保持 2.x 二进制与源码兼容。
  *
  * @author Yggdrasil Labs
  * @since 1.0.0
+ * @deprecated v2.2.1 起弃用，仅为保持 2.x 兼容保留，运行时无实际装配行为。
  */
 @AutoConfiguration
 @Profile("test")
 @Deprecated(since = "2.2.1", forRemoval = false)
 public class TestAutoConfiguration {
-    // 测试环境的自动配置
-    // 可以根据需要添加测试专用的 Bean 配置
+    // 保留空配置类以维持 2.x 向后兼容
 }

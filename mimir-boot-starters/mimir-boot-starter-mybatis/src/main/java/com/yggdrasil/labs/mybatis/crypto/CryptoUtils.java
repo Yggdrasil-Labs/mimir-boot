@@ -14,10 +14,17 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.util.StringUtils;
 
 /**
- * 简单的对称加解密工具（AES）。
+ * 字段加解密工具（AES-GCM）。
  *
- * <p>说明：采用 AES/GCM/NoPadding，并使用随机 12 字节 IV，密文按如下格式编码： Base64( IV(12 bytes) || CIPHERTEXT )。GCM
- * 认证标签包含在 CIPHERTEXT 中。
+ * <p>采用 {@code AES/GCM/NoPadding} 与随机 12 字节 IV（128 位认证标签），支持两种密文格式：
+ *
+ * <ul>
+ *   <li>v1 兼容格式：{@code Base64(IV(12 bytes) || CIPHERTEXT)}
+ *   <li>v2 应用级 AAD 格式：{@code "v2:" + Base64(IV(12 bytes) || CIPHERTEXT)}，AAD 绑定为 {@code
+ *       "mimir-boot:v2:application:<context>"}
+ * </ul>
+ *
+ * <p>加解密支持 128/192/256 位 Base64 AES 密钥。
  */
 public class CryptoUtils {
 
@@ -28,13 +35,14 @@ public class CryptoUtils {
     private static final int GCM_TAG_LENGTH = 128; // in bits
     private static final String V2_PREFIX = "v2:";
     private static final String V2_AAD_PREFIX = "mimir-boot:v2:application:";
+    private static final String INVALID_KEY_MESSAGE = "Invalid Base64 AES key";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private CryptoUtils() {
         throw new IllegalStateException("Utility class");
     }
 
-    /** 生成随机的 Base64 AES 密钥。 */
+    /** 生成随机的 128 位 Base64 AES 密钥。 */
     public static String generateKey() {
         try {
             KeyGenerator keyGenerator = KeyGenerator.getInstance(ALGORITHM);
@@ -50,7 +58,7 @@ public class CryptoUtils {
     public static String encrypt(String plaintext, String key) {
         if (plaintext == null || plaintext.isEmpty()) return plaintext;
         try {
-            SecretKeySpec secretKey = new SecretKeySpec(Base64.getDecoder().decode(key), ALGORITHM);
+            SecretKeySpec secretKey = keySpec(key);
             byte[] iv = new byte[GCM_IV_LENGTH];
             SECURE_RANDOM.nextBytes(iv);
 
@@ -72,7 +80,7 @@ public class CryptoUtils {
     public static String decrypt(String ciphertext, String key) {
         if (ciphertext == null || ciphertext.isEmpty()) return ciphertext;
         try {
-            SecretKeySpec secretKey = new SecretKeySpec(Base64.getDecoder().decode(key), ALGORITHM);
+            SecretKeySpec secretKey = keySpec(key);
             byte[] input = Base64.getDecoder().decode(ciphertext);
             if (input.length < GCM_IV_LENGTH + 1) {
                 throw new IllegalArgumentException("Invalid ciphertext");
@@ -139,8 +147,25 @@ public class CryptoUtils {
         }
     }
 
+    // Base64 解码异常可能带入密钥字符片段，转换为固定描述且不保留原始 cause。
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private static byte[] decodeKey(String key) {
+        if (!StringUtils.hasText(key)) {
+            throw new IllegalArgumentException(INVALID_KEY_MESSAGE);
+        }
+        try {
+            byte[] decoded = Base64.getDecoder().decode(key);
+            if (decoded.length != 16 && decoded.length != 24 && decoded.length != 32) {
+                throw new IllegalArgumentException(INVALID_KEY_MESSAGE);
+            }
+            return decoded;
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(INVALID_KEY_MESSAGE);
+        }
+    }
+
     private static SecretKeySpec keySpec(String key) {
-        return new SecretKeySpec(Base64.getDecoder().decode(key), ALGORITHM);
+        return new SecretKeySpec(decodeKey(key), ALGORITHM);
     }
 
     private static Cipher initCipher(int mode, String key, String aad, byte[] iv)

@@ -1089,4 +1089,48 @@ class MimirExceptionHandlerTest extends BaseUnitTest {
         R<?> r = responseBody(result);
         assertEquals("BIZ_001", r.getCode());
     }
+
+    @Test
+    void shouldMaskBindingFailureRejectedValueInLegacyModeServerLog() {
+        org.springframework.validation.BeanPropertyBindingResult bindingResult =
+                new org.springframework.validation.BeanPropertyBindingResult(new Object(), "cmd");
+        bindingResult.addError(
+                new org.springframework.validation.FieldError(
+                        "cmd",
+                        "secretMap[clientKey]",
+                        "secret-bind-999",
+                        true,
+                        new String[] {"typeMismatch"},
+                        null,
+                        "Failed to convert property value; For input string: \"secret-bind-999\""));
+        org.springframework.validation.BindException bindException =
+                new org.springframework.validation.BindException(bindingResult);
+
+        String loggerName = MimirExceptionHandler.class.getName();
+        ListAppender<ILoggingEvent> appender = LogTestUtils.setupLogger(loggerName);
+        try {
+            Object response = handler.handleBindException(bindException, request);
+            R<?> body = responseBody(response);
+            assertEquals(ErrorCode.PARAM_INVALID.getCode(), body.getCode());
+            String warning = assertSingleWarning(appender, "参数绑定异常");
+            assertTrue(warning.contains("[bindingFailure]"), warning);
+            assertFalse(warning.contains("secret-bind-999"), warning);
+            assertFalse(warning.contains("clientKey"), warning);
+
+            appender.list.clear();
+            org.springframework.web.bind.MethodArgumentNotValidException invalidException =
+                    new org.springframework.web.bind.MethodArgumentNotValidException(
+                            (org.springframework.core.MethodParameter) null, bindingResult);
+            Object invalidResponse =
+                    handler.handleMethodArgumentNotValidException(invalidException, request);
+            R<?> invalidBody = responseBody(invalidResponse);
+            assertEquals(ErrorCode.PARAM_INVALID.getCode(), invalidBody.getCode());
+            String validationWarning = assertSingleWarning(appender, "参数校验异常");
+            assertTrue(validationWarning.contains("[bindingFailure]"), validationWarning);
+            assertFalse(validationWarning.contains("secret-bind-999"), validationWarning);
+            assertFalse(validationWarning.contains("clientKey"), validationWarning);
+        } finally {
+            LogTestUtils.cleanupLogger(loggerName, appender);
+        }
+    }
 }

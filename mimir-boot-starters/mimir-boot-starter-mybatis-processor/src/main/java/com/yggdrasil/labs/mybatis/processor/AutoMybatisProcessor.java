@@ -10,6 +10,7 @@ import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
@@ -52,6 +53,9 @@ public class AutoMybatisProcessor extends AbstractProcessor {
     }
 
     private void generateForEntity(TypeElement entityElement, AutoMybatis config) {
+        if (!validateEntityElement(entityElement)) {
+            return;
+        }
         String entitySimpleName = entityElement.getSimpleName().toString();
         String basePackage = getPackageName(entityElement);
 
@@ -74,20 +78,22 @@ public class AutoMybatisProcessor extends AbstractProcessor {
 
         TypeSpec mapperType =
                 TypeSpec.interfaceBuilder(mapperName)
+                        .addOriginatingElement(entityElement)
                         .addModifiers(Modifier.PUBLIC)
                         .addAnnotation(mapperAnno)
                         .addSuperinterface(ParameterizedTypeName.get(baseMapper, entityClass))
                         .build();
-        writeJavaFile(mapperPkg, mapperType);
+        writeJavaFile(mapperPkg, mapperType, entityElement);
 
         // Service: interface XxxService extends IService<Xxx>
         ClassName iService = ClassName.get("com.baomidou.mybatisplus.spring.service", "IService");
         TypeSpec serviceType =
                 TypeSpec.interfaceBuilder(serviceName)
+                        .addOriginatingElement(entityElement)
                         .addModifiers(Modifier.PUBLIC)
                         .addSuperinterface(ParameterizedTypeName.get(iService, entityClass))
                         .build();
-        writeJavaFile(servicePkg, serviceType);
+        writeJavaFile(servicePkg, serviceType, entityElement);
 
         // ServiceImpl: class XxxServiceImpl extends ServiceImpl<XxxMapper, Xxx> implements
         // XxxService
@@ -102,16 +108,45 @@ public class AutoMybatisProcessor extends AbstractProcessor {
 
         TypeSpec serviceImplType =
                 TypeSpec.classBuilder(serviceImplName)
+                        .addOriginatingElement(entityElement)
                         .addModifiers(Modifier.PUBLIC)
                         .addAnnotation(serviceAnno)
                         .superclass(
                                 ParameterizedTypeName.get(serviceImpl, mapperClass, entityClass))
                         .addSuperinterface(serviceInterface)
                         .build();
-        writeJavaFile(serviceImplPkg, serviceImplType);
+        writeJavaFile(serviceImplPkg, serviceImplType, entityElement);
     }
 
-    private void writeJavaFile(String pkg, TypeSpec type) {
+    private boolean validateEntityElement(TypeElement entityElement) {
+        if (entityElement.getKind() != ElementKind.CLASS) {
+            messager.printMessage(
+                    Diagnostic.Kind.ERROR,
+                    "@AutoMybatis 只能标注在普通类上，不支持 " + entityElement.getKind(),
+                    entityElement);
+            return false;
+        }
+        if (entityElement.getModifiers().contains(Modifier.PRIVATE)) {
+            messager.printMessage(
+                    Diagnostic.Kind.ERROR, "@AutoMybatis 不支持标注在 private 类上", entityElement);
+            return false;
+        }
+        if (entityElement.getModifiers().contains(Modifier.ABSTRACT)) {
+            messager.printMessage(
+                    Diagnostic.Kind.ERROR,
+                    "@AutoMybatis 不支持标注在 abstract 抽象类上，请使用具体实体类",
+                    entityElement);
+            return false;
+        }
+        if (!entityElement.getTypeParameters().isEmpty()) {
+            messager.printMessage(
+                    Diagnostic.Kind.ERROR, "@AutoMybatis 不支持泛型实体类，请使用非泛型具体实体类", entityElement);
+            return false;
+        }
+        return true;
+    }
+
+    private void writeJavaFile(String pkg, TypeSpec type, Element originatingElement) {
         try {
             JavaFile.builder(pkg, type)
                     .skipJavaLangImports(true)
@@ -120,7 +155,8 @@ public class AutoMybatisProcessor extends AbstractProcessor {
         } catch (IOException e) {
             messager.printMessage(
                     Diagnostic.Kind.ERROR,
-                    "Failed generating " + type.name + ": " + e.getMessage());
+                    "Failed generating " + type.name + ": " + e.getMessage(),
+                    originatingElement);
         }
     }
 

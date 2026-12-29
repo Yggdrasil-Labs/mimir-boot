@@ -64,7 +64,7 @@ PMD 负责注释、命名和精选坏味道，CPD 负责重复代码，ArchUnit 
 - quick 使用已准备的工程工具缓存，Java 格式检查使用 Maven offline；缺缓存时明确失败，不在 hook 中自动下载。
 - `setup-dev.sh`、`prepare`、独立 docs/Java 检查和 full 在准备工具或缺少依赖时可能联网。本地 full 是可选的提前验收，不是每次 commit/push 的额外固定步骤。
 - full 包含临时仓库中的消费者和签名验证，不向正式制品仓库发布；真实上传和公开制品检查在发布流程中进行。
-- 同一工作树通过 `scripts/lib/worktree-lock.sh` 的 `flock` 互斥锁防止 `quality`、`java`、`build-model`、`consumer`、`signing` 并发构建或清理；内部子调用自动重入。报告存放在 `target/` 外，避免被构建清理。
+- 同一工作树通过 `scripts/lib/worktree-lock.sh` 的非阻塞 `flock -n` 互斥锁防止 `quality`、`java`、`build-model`、`consumer`、`signing` 并发构建或清理（内部子调用自动重入）；检测到同一工作树已有运行中门禁任务时立即以退出码 `2` 失败返回，不排队挂起。`--source index` 与 `--source commit` 使用独立临时快照目录，不争用工作树锁。未传 `--report` 时默认临时报告目录位于系统临时目录（不在 `target/` 内，避免被构建清理），全部通过后自动删除、失败或中断时保留以便排障；需在通过后留存报告请显式使用 `--report`。
 - 本地默认 `RUN_SONAR=false`；CI 对 `main` push 及同仓库、作者非 Dependabot 的 PR 设置 `RUN_SONAR=true`。缺少任一 Sonar 凭据时阻断检查，不降级为跳过。fork 与 Dependabot PR 不注入这些凭据，维护者审核后须在仓库内分支重新提交 PR 获得必需的 Sonar 结果。
 - 本地上传需确认目标项目、分支和授权。每次 push 不固定要求本地 full，按改动范围、排障或受控复现需要选择性运行。
 
@@ -104,7 +104,7 @@ Java 子检查只支持仓库标准源码目录与 Parent 的测试命名规则�
 
 完整 Java 门禁要求测试失败、错误、跳过均为 0。必需检查为 `failed`、`error` 或 `not_run` 均不能完成验收。`not_applicable` 仅用于条件确实不适用的项目，如默认关闭的 Sonar；不能据此跳过适用检查。
 
-Java 子检查先获取有效构建模型，再清理登记的旧产物，最后执行 `clean verify`。模型失败、适用插件被跳过、格式范围遗漏源码、测试 JVM 没有消费 JaCoCo agent 或报告清理失败均阻断构建。非标准选择器、compiler 源码过滤、动态源码根、测试过滤属性和格式二次扫描范围限制会报错，不转成检查豁免。统一入口拒绝额外 Maven 命令参数；JVM 输入通道包括 `.mvn/jvm.config` 和 `MAVEN_OPTS`、`MAVEN_DEBUG_OPTS`、`JAVA_TOOL_OPTIONS`、`JDK_JAVA_OPTIONS`、`_JAVA_OPTIONS`，明确拒绝 `@` 参数文件及 `-XX:VMOptionsFile=` 入口，不读取指向的文件或模拟通用 JVM/shell 参数解析。Java 门禁的所有 Maven 子进程（版本、effective model、构建、Sonar 及独立 `generateExpected`）固定设置 `MAVEN_SKIP_RC=1`，禁用系统和用户 mavenrc 加载；父环境的其他输入仍按既有规则验证，此设置不改变用户手动运行 `mvnw` 的行为。属性键包含引号的写法保守拒绝；属性值中的引号本身允许，但值中若出现空白分隔的门禁覆盖或参数文件文本，即使位于引号内也会被保守拒绝，不应视为支持输入。失败构建仅登记诊断产物；中断不生成成功清单。核验同时检查必需报告、摘要和登记阈值，失败构建留下的有效 XML 也不能单独证明整体验收成功。
+Java 子检查先获取有效构建模型，再清理登记的旧产物，最后执行 `clean verify`。模型失败、适用插件被跳过、格式范围遗漏源码、测试 JVM 没有消费 JaCoCo agent 或报告清理失败均阻断构建。非标准选择器、compiler 源码过滤、动态源码根、测试过滤属性和格式二次扫描范围限制会报错，不转成检查豁免。统一入口拒绝额外 Maven 命令参数；JVM 输入通道包括 `.mvn/jvm.config` 和 `MAVEN_OPTS`、`MAVEN_DEBUG_OPTS`、`JAVA_TOOL_OPTIONS`、`JDK_JAVA_OPTIONS`、`_JAVA_OPTIONS`，明确拒绝 `@` 参数文件及 `-XX:VMOptionsFile=` 入口，不读取指向的文件或模拟通用 JVM/shell 参数解析。`java`、`build-model`、`consumer` 与 `signing` 门禁的所有受管 Maven 子进程（版本、effective model、构建、Sonar、独立 `generateExpected`、隔离消费与签名）均固定设置 `MAVEN_SKIP_RC=1`，禁用系统和用户 mavenrc 加载；其中 `build-model`、`consumer`、`signing` 会清空父环境继承的 `MAVEN_ARGS`，而 `java` 与独立 `generateExpected` 不自动清空 `MAVEN_ARGS`，遇到非空 `MAVEN_ARGS` 由 `validateBuildInputs` 显式报错拒绝。父环境的其他输入仍按既有规则验证，这些设置不改变用户手动运行 `mvnw` 的行为。属性键包含引号的写法保守拒绝；属性值中的引号本身允许，但值中若出现空白分隔的门禁覆盖或参数文件文本，即使位于引号内也会被保守拒绝，不应视为支持输入。失败构建仅登记诊断产物；中断不生成成功清单。核验同时检查必需报告、摘要和登记阈值，失败构建留下的有效 XML 也不能单独证明整体验收成功。
 
 ### 验收结论怎么写
 

@@ -413,11 +413,194 @@ function unusedFunctions(ast) {
     return unused;
 }
 
+function stripJavaCommentsPreserveLines(source) {
+    let result = '';
+    let inLineComment = false;
+    let inBlockComment = false;
+    let inTextBlock = false;
+    let inString = false;
+    let inChar = false;
+    for (let index = 0; index < source.length; index += 1) {
+        const ch = source[index];
+        const next = source[index + 1];
+        if (inLineComment) {
+            if (ch === '\n') {
+                inLineComment = false;
+                result += '\n';
+            } else {
+                result += ' ';
+            }
+        } else if (inBlockComment) {
+            if (ch === '*' && next === '/') {
+                inBlockComment = false;
+                result += '  ';
+                index += 1;
+            } else {
+                result += ch === '\n' ? '\n' : ' ';
+            }
+        } else if (inTextBlock) {
+            if (ch === '\\' && index + 1 < source.length) {
+                result += ch + next;
+                index += 1;
+            } else if (ch === '"' && next === '"' && source[index + 2] === '"') {
+                inTextBlock = false;
+                result += '"""';
+                index += 2;
+            } else {
+                result += ch;
+            }
+        } else if (inString) {
+            result += ch;
+            if (ch === '\\' && index + 1 < source.length) {
+                result += next;
+                index += 1;
+            } else if (ch === '"') {
+                inString = false;
+            }
+        } else if (inChar) {
+            result += ch;
+            if (ch === '\\' && index + 1 < source.length) {
+                result += next;
+                index += 1;
+            } else if (ch === '\'') {
+                inChar = false;
+            }
+        } else if (ch === '/' && next === '/') {
+            inLineComment = true;
+            result += '  ';
+            index += 1;
+        } else if (ch === '/' && next === '*') {
+            inBlockComment = true;
+            result += '  ';
+            index += 1;
+        } else if (ch === '"' && next === '"' && source[index + 2] === '"') {
+            inTextBlock = true;
+            result += '"""';
+            index += 2;
+        } else {
+            if (ch === '"') inString = true;
+            else if (ch === '\'') inChar = true;
+            result += ch;
+        }
+    }
+    return result;
+}
+
+function hasNonEmptyBlockComment(text) {
+    for (const match of text.matchAll(/\/\*([\s\S]*?)\*\//gu)) {
+        const raw = match[0];
+        // Javadoc（/** ... */）属于 API 文档，不作为 @SuppressWarnings 抑制理由。
+        if (raw.startsWith('/**')) continue;
+        if (/[^\s*]/u.test(match[1])) return true;
+    }
+    return false;
+}
+
+function collectModuleExportsAndImports(ast, file, srcDir) {
+    const srcPrefix = srcDir.endsWith(path.sep) ? srcDir : `${srcDir}${path.sep}`;
+    const localSpecifiers = [];
+    const imports = [];
+    const resolveLocalTarget = (sourceValue) => {
+        if (typeof sourceValue !== 'string' || !sourceValue.startsWith('.')) return null;
+        const target = path.resolve(path.dirname(file), sourceValue);
+        return target.startsWith(srcPrefix) ? target : null;
+    };
+    for (const node of ast.body) {
+        if (node.type === 'ExportNamedDeclaration') {
+            if (node.source) {
+                const target = resolveLocalTarget(node.source.value);
+                if (target) {
+                    const names = (node.specifiers || []).map((specifier) => specifier.local.name);
+                    if (names.length > 0) imports.push({ target, names });
+                }
+            } else {
+                for (const specifier of node.specifiers || []) {
+                    if (specifier.local?.name && specifier.exported?.name) {
+                        localSpecifiers.push({
+                            localName: specifier.local.name,
+                            exportedName: specifier.exported.name,
+                            node: specifier,
+                        });
+                    }
+                }
+            }
+        } else if (node.type === 'ExportAllDeclaration' && node.source) {
+            const target = resolveLocalTarget(node.source.value);
+            if (target) imports.push({ target, names: ['*'] });
+        } else if (node.type === 'ImportDeclaration') {
+            const target = resolveLocalTarget(node.source.value);
+            if (!target) continue;
+            const names = [];
+            for (const specifier of node.specifiers) {
+                if (specifier.type === 'ImportSpecifier') names.push(specifier.imported.name);
+                else if (specifier.type === 'ImportNamespaceSpecifier') names.push('*');
+                else if (specifier.type === 'ImportDefaultSpecifier') names.push('default');
+            }
+            imports.push({ target, names });
+        }
+    }
+    ancestor(ast, {
+        ImportExpression(node) {
+            if (node.source.type === 'Literal') {
+                const target = resolveLocalTarget(node.source.value);
+                if (target) imports.push({ target, names: ['*'] });
+            }
+        },
+    }, scriptWalker);
+    return { localSpecifiers, imports };
+}
+
+function deadExportedFunctions(ast, localSpecifiers, importedNames, cliEntries) {
+    const { scopes } = analyze(ast, {
+        ecmaVersion: 2024,
+        sourceType: 'module',
+        childVisitorKeys: { ImportExpression: ['source', 'options'] },
+    });
+    const exportedDecl = new Set(ast.body.map((node) => node.declaration).filter(Boolean));
+    const specifierByLocal = new Map();
+    for (const spec of localSpecifiers) {
+        if (!specifierByLocal.has(spec.localName)) specifierByLocal.set(spec.localName, []);
+        specifierByLocal.get(spec.localName).push(spec);
+    }
+    const dead = [];
+    for (const scope of scopes) {
+        if (scope.type !== 'module') continue;
+        for (const variable of scope.variables) {
+            const defs = variable.defs.filter(({ type, node }) =>
+                type === 'Variable' || (type === 'FunctionName' && node.type === 'FunctionDeclaration'));
+            if (!defs.length) continue;
+            const directExport = defs.some(({ node, parent }) => exportedDecl.has(node) || exportedDecl.has(parent));
+            const localName = defs[0].name.name;
+            const specs = specifierByLocal.get(localName) || [];
+            if (!directExport && specs.length === 0) continue;
+            const exportedAliases = directExport
+                ? [localName, ...specs.map((spec) => spec.exportedName)]
+                : specs.map((spec) => spec.exportedName);
+            if (importedNames.has('*') || exportedAliases.some((name) => cliEntries.has(name) || importedNames.has(name))) continue;
+            const fns = [];
+            for (const { type, node } of defs) {
+                if (type === 'FunctionName') fns.push(node);
+                else if (['FunctionExpression', 'ArrowFunctionExpression'].includes(node.init?.type)) fns.push(node.init);
+            }
+            if (!fns.length) continue;
+            const outside = (id) => fns.every((fn) => id.start < fn.start || id.start >= fn.end);
+            const insideExportSpec = (id) => specs.some(({ node: spec }) => id.start >= spec.start && id.end <= spec.end);
+            const readLocally = variable.references.some((ref) =>
+                ref.isRead() && outside(ref.identifier) && !insideExportSpec(ref.identifier));
+            if (!readLocally) dead.push(defs[0].name);
+        }
+    }
+    return dead;
+}
+
 async function verifyEngineeringScripts() {
     const srcDir = path.join(root, 'tools', 'engineering', 'src');
     const files = (await walkFiles(srcDir)).filter((file) => file.endsWith('.mjs'));
     const violations = [];
     const unused = [];
+    const parsedFiles = [];
+    const importedByTarget = new Map();
+    const cliEntryExports = new Set(['verifyContracts', 'runDocsCheck', 'runJavaQuality', 'runQuality', 'verifyBuildModel']);
 
     // 加号两侧任一表达式明确为字符串时属于拼接，仍逐层检查其内部的数值运算。
     function isString(node) {
@@ -431,6 +614,13 @@ async function verifyEngineeringScripts() {
         const relative = path.relative(root, file).replaceAll(/\\/gu, '/');
         const source = await readFile(file, 'utf8');
         const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, ranges: true });
+        const { localSpecifiers, imports } = collectModuleExportsAndImports(ast, file, srcDir);
+        parsedFiles.push({ file, relative, ast, localSpecifiers });
+        for (const entry of imports) {
+            if (!importedByTarget.has(entry.target)) importedByTarget.set(entry.target, new Set());
+            const bucket = importedByTarget.get(entry.target);
+            for (const name of entry.names) bucket.add(name);
+        }
         for (const id of unusedFunctions(ast)) unused.push(`${relative}:${id.loc.start.line}: ${id.name}`);
         ancestor(ast, {
             CallExpression(node, _, parents) {
@@ -448,7 +638,13 @@ async function verifyEngineeringScripts() {
             },
         }, scriptWalker);
     }
-    assert.equal(unused.length, 0, `工程脚本存在未引用的内部函数：\n  - ${unused.join('\n  - ')}`);
+    for (const { file, relative, ast, localSpecifiers } of parsedFiles) {
+        const importedNames = importedByTarget.get(path.resolve(file)) || new Set();
+        for (const id of deadExportedFunctions(ast, localSpecifiers, importedNames, cliEntryExports)) {
+            unused.push(`${relative}:${id.loc.start.line}: export ${id.name}`);
+        }
+    }
+    assert.equal(unused.length, 0, `工程脚本存在未引用的内部或导出函数：\n  - ${unused.join('\n  - ')}`);
     assert.equal(
         violations.length,
         0,
@@ -510,7 +706,14 @@ async function verifyStarterInventoryContracts() {
         );
     }
 
-    const reorderedPom = renderConsumerPom('2.4.1-SNAPSHOT', '/tmp/repo', ['mimir-boot-starter-test', 'mimir-boot-starter-web']);
+    const rootPomModel = parsePom(await readFile(path.join(root, 'pom.xml'), 'utf8'));
+    const revision = childText(
+        Array.from(rootPomModel.getElementsByTagNameNS(mavenNs, 'properties'))[0],
+        'revision',
+        mavenNs,
+    );
+    assert.ok(revision, '根 pom.xml 缺少 <revision>');
+    const reorderedPom = renderConsumerPom(revision, '/tmp/repo', ['mimir-boot-starter-test', 'mimir-boot-starter-web']);
     assert.ok(
         reorderedPom.includes('<artifactId>mimir-boot-starter-test</artifactId><scope>test</scope>'),
         'renderConsumerPom 必须按制品身份为 mimir-boot-starter-test 赋予 test scope，不依赖清单末项顺序',
@@ -618,7 +821,9 @@ async function verifyBomCompatibilityContracts() {
     );
 
     const pairedFamilies = [
-        { groupId: 'com.squareup.okhttp3', artifacts: ['okhttp', 'okhttp-jvm'] },
+        { groupId: 'com.squareup.okhttp3', artifacts: ['okhttp-bom', 'okhttp', 'okhttp-jvm'] },
+        { groupId: 'org.apache.curator', artifacts: ['curator-framework', 'curator-recipes'] },
+        { groupId: 'org.slf4j', artifacts: ['slf4j-api', 'jcl-over-slf4j', 'jul-to-slf4j', 'log4j-over-slf4j'] },
         { groupId: 'org.apache.poi', artifacts: ['poi', 'poi-ooxml'] },
         { groupId: 'org.mapstruct', artifacts: ['mapstruct', 'mapstruct-processor'] },
         { groupId: 'io.jsonwebtoken', artifacts: ['jjwt-api', 'jjwt-impl', 'jjwt-jackson'] },
@@ -661,6 +866,59 @@ async function verifyBomCompatibilityContracts() {
             '.github/dependabot.yml 必须保留对 org.springdoc:springdoc-openapi-starter-webmvc-ui 的 version-update:semver-minor 忽略规则（见 mimir-boot-bom/README.md#springdoc-与-boot-兼容边界）。',
         );
     }
+
+    await verifyBomSupportTierDocs(rootPomPath, managed);
+}
+
+async function verifyBomSupportTierDocs(rootPomPath, managed) {
+    const mavenNs = 'http://maven.apache.org/POM/4.0.0';
+    const reactorConsumers = new Set();
+    for (const pom of await recursiveReactorPoms(rootPomPath)) {
+        if (path.relative(root, pom).replaceAll('\\', '/') === 'mimir-boot-bom/pom.xml') continue;
+        const doc = parseXmlDocument(await readFile(pom, 'utf8'), pom);
+        const sections = [doc.documentElement, ...Array.from(doc.getElementsByTagNameNS(mavenNs, 'profile'))];
+        for (const section of sections) {
+            const depsEl = Array.from(section.childNodes).find(
+                (node) => node.nodeType === 1 && node.localName === 'dependencies' && node.namespaceURI === mavenNs,
+            );
+            if (!depsEl) continue;
+            for (const dep of Array.from(depsEl.getElementsByTagNameNS(mavenNs, 'dependency'))) {
+                const groupId = childText(dep, 'groupId', mavenNs);
+                const artifactId = childText(dep, 'artifactId', mavenNs);
+                if (groupId && artifactId) reactorConsumers.add(`${groupId}:${artifactId}`);
+            }
+        }
+    }
+    const expectedVerified = [...managed.keys()].filter((coord) => reactorConsumers.has(coord)).sort();
+    const expectedManagedOnly = [...managed.keys()].filter((coord) => !reactorConsumers.has(coord)).sort();
+    const readme = await readFile(path.join(root, 'mimir-boot-bom/README.md'), 'utf8');
+    const parseSection = (headingPrefix) => {
+        const headingRegex = new RegExp(`^### ${headingPrefix}（(\\d+) 项）\\r?$`, 'mu');
+        const match = readme.match(headingRegex);
+        assert.ok(match, `mimir-boot-bom/README.md 缺少“### ${headingPrefix}（N 项）”标题`);
+        const declaredCount = Number(match[1]);
+        const afterHeading = readme.slice(match.index + match[0].length);
+        const nextSection = afterHeading.search(/^#{2,3}\s/mu);
+        const body = nextSection >= 0 ? afterHeading.slice(0, nextSection) : afterHeading;
+        const coords = [];
+        for (const line of body.split(/\r?\n/u)) {
+            if (!line.startsWith('|')) continue;
+            const coordMatch = line.match(/^\|\s*[^|]+\|\s*`([^`]+:[^`]+)`/u);
+            if (coordMatch) coords.push(coordMatch[1]);
+        }
+        assert.equal(declaredCount, coords.length, `mimir-boot-bom/README.md 的“${headingPrefix}”标题计数（${declaredCount}）与表行数（${coords.length}）不一致`);
+        return coords.sort();
+    };
+    assert.deepEqual(
+        parseSection('已验证'),
+        expectedVerified,
+        'mimir-boot-bom/README.md 的“已验证”坐标列表与 mimir-boot-bom/pom.xml 及 Reactor 直接消费集合不一致',
+    );
+    assert.deepEqual(
+        parseSection('仅管理'),
+        expectedManagedOnly,
+        'mimir-boot-bom/README.md 的“仅管理”坐标列表与 mimir-boot-bom/pom.xml 不一致',
+    );
 }
 
 function parseRulesetSummary(xmlText, filePath) {
@@ -730,16 +988,22 @@ async function verifyProductionSuppressionRationale() {
         }
         for (const file of javaFiles) {
             const relative = path.relative(root, file).replaceAll('\\', '/');
-            const lines = (await readFile(file, 'utf8')).split(/\r?\n/u);
-            for (let index = 0; index < lines.length; index += 1) {
-                if (!lines[index].includes('@SuppressWarnings')) continue;
+            const rawSource = await readFile(file, 'utf8');
+            const lines = rawSource.split(/\r?\n/u);
+            const codeLines = stripJavaCommentsPreserveLines(rawSource).split(/\r?\n/u);
+            for (let index = 0; index < codeLines.length; index += 1) {
+                if (!codeLines[index].includes('@SuppressWarnings')) continue;
                 let end = index;
-                let annotation = lines[index];
-                while (end < lines.length && !lines[end].includes(')')) {
+                let codeAnnotation = codeLines[index];
+                let rawAnnotation = lines[index];
+                while (end < codeLines.length && !codeLines[end].includes(')')) {
                     end += 1;
-                    if (end < lines.length) annotation += `\n${lines[end]}`;
+                    if (end < codeLines.length) {
+                        codeAnnotation += `\n${codeLines[end]}`;
+                        rawAnnotation += `\n${lines[end]}`;
+                    }
                 }
-                const tokens = Array.from(annotation.matchAll(/"([^"]+)"/gu), (m) => m[1]);
+                const tokens = Array.from(codeAnnotation.matchAll(/"([^"]+)"/gu), (m) => m[1]);
                 const broad = tokens.filter((token) => token.toLowerCase() === 'all' || token === 'PMD');
                 if (broad.length > 0) {
                     violations.push(`${relative}:${index + 1}: 禁止使用广谱抑制 ${JSON.stringify(broad)}，请缩小到具体规则或修复根因`);
@@ -747,11 +1011,22 @@ async function verifyProductionSuppressionRationale() {
                 }
                 const requiresReason = tokens.some((token) => token.startsWith('PMD.') || token.startsWith('java:S'));
                 if (!requiresReason) continue;
-                let hasComment = annotation.includes('//') || annotation.includes('/*');
+                let hasComment = /\/\/\s*\S+/u.test(rawAnnotation) || hasNonEmptyBlockComment(rawAnnotation);
                 if (!hasComment) {
                     let cursor = index - 1;
-                    while (cursor >= 0 && (lines[cursor].trim().startsWith('@') || lines[cursor].trim() === '')) cursor -= 1;
-                    if (cursor >= 0 && /^\/\/\s*\S+/u.test(lines[cursor].trim())) hasComment = true;
+                    while (cursor >= 0 && (codeLines[cursor].trim().startsWith('@') || lines[cursor].trim() === '')) cursor -= 1;
+                    if (cursor >= 0) {
+                        const prevTrimmed = lines[cursor].trim();
+                        if (/^\/\/\s*\S+/u.test(prevTrimmed)) {
+                            hasComment = true;
+                        } else if (prevTrimmed.endsWith('*/')) {
+                            let blockStart = cursor;
+                            while (blockStart >= 0 && !lines[blockStart].includes('/*')) blockStart -= 1;
+                            if (blockStart >= 0) {
+                                hasComment = hasNonEmptyBlockComment(lines.slice(blockStart, cursor + 1).join('\n'));
+                            }
+                        }
+                    }
                 }
                 if (!hasComment) {
                     violations.push(`${relative}:${index + 1}: @SuppressWarnings(${tokens.join(', ')}) 缺少原因注释`);

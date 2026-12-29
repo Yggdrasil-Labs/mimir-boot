@@ -8,7 +8,7 @@
 
 ![Java](https://img.shields.io/badge/Java-17-orange.svg)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.13-brightgreen.svg)
-![Maven](https://img.shields.io/badge/Maven-3.9.16-blue.svg)
+![Maven](https://img.shields.io/badge/Maven-3.10.3-blue.svg)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=Yggdrasil-Labs_mimir-boot&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Yggdrasil-Labs_mimir-boot)
 
@@ -49,15 +49,17 @@
 | [`mimir-boot-starter-feign`](mimir-boot-starters/mimir-boot-starter-feign/README.md) | Feign 专用治理（Feign 增强与治理） |
 | [`mimir-boot-starter-test`](mimir-boot-starters/mimir-boot-starter-test/README.md) | 测试基类与辅助工具 |
 
+> 仓库 Maven Reactor 共 17 个模块，包含根聚合 `mimir-boot`、Starter 聚合 `mimir-boot-starters` 以及上表列出的 15 个功能子模块。
+
 ### 🧩 按场景组合提示
 
 以下是常见起步组合，按需选择，不要求接入方全部引入；Processor 仅在需要编译期生成代码时使用。
 
 | 场景 | 可按需组合 |
 |---|---|
-| 最小 Web 服务 | [`starter-log`](mimir-boot-starters/mimir-boot-starter-log/README.md)、[`starter-exception`](mimir-boot-starters/mimir-boot-starter-exception/README.md)、[`starter-web`](mimir-boot-starters/mimir-boot-starter-web/README.md)、[`starter-test`](mimir-boot-starters/mimir-boot-starter-test/README.md) |
+| 最小 Web 服务 | [`starter-log`](mimir-boot-starters/mimir-boot-starter-log/README.md)、[`starter-exception`](mimir-boot-starters/mimir-boot-starter-exception/README.md)、[`starter-web`](mimir-boot-starters/mimir-boot-starter-web/README.md)、[`starter-test`](mimir-boot-starters/mimir-boot-starter-test/README.md)；按需引入 [`starter-tracing`](mimir-boot-starters/mimir-boot-starter-tracing/README.md)（显式启用后提供标准调用链与 OTLP 导出） |
 | 数据服务 | Web 组合 + [`starter-mybatis`](mimir-boot-starters/mimir-boot-starter-mybatis/README.md)；按需选择 [`starter-mybatis-processor`](mimir-boot-starters/mimir-boot-starter-mybatis-processor/README.md)（编译期生成 Mapper、Service、ServiceImpl） |
-| RPC 服务 | Web 组合 + [`starter-rpc-core`](mimir-boot-starters/mimir-boot-starter-rpc-core/README.md)；按需选择 [`starter-dubbo`](mimir-boot-starters/mimir-boot-starter-dubbo/README.md) 或 [`starter-feign`](mimir-boot-starters/mimir-boot-starter-feign/README.md) |
+| RPC 服务 | Web 组合 + [`starter-rpc-core`](mimir-boot-starters/mimir-boot-starter-rpc-core/README.md)；按需选择 [`starter-dubbo`](mimir-boot-starters/mimir-boot-starter-dubbo/README.md) 或 [`starter-feign`](mimir-boot-starters/mimir-boot-starter-feign/README.md)，需跨服务链路传播时按需组合 [`starter-tracing`](mimir-boot-starters/mimir-boot-starter-tracing/README.md) |
 
 ## 🚀 快速开始
 
@@ -69,7 +71,7 @@
 <parent>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-parent</artifactId>
-    <version>2.2.2-SNAPSHOT</version>
+    <version>2.4.1-SNAPSHOT</version>
 </parent>
 ```
 
@@ -150,7 +152,7 @@ bash scripts/engineering.sh quality --mode full --source worktree
 | **工具类**  | Hutool, Lombok, MapStruct                       |
 | **日志**   | Logback, SLF4J API                               |
 | **测试**   | JUnit 5, Mockito；Testcontainers 由接入方按需引入 |
-| **监控**   | Micrometer, Prometheus, JaCoCo                  |
+| **可观测性** | Micrometer Observation / Tracing, OpenTelemetry（OTLP） |
 
 完整技术栈列表请参考 [mimir-boot-bom/pom.xml](mimir-boot-bom/pom.xml)
 
@@ -167,7 +169,7 @@ bash scripts/engineering.sh quality --mode full --source worktree
 引入 `mimir-boot-starter-log` 后自动提供：
 
 - 按配置规则进行敏感信息脱敏（默认替换为 `****`，规则配置见模块文档）
-- 日志输出 MDC 中已有的 TraceId / SpanId；Web Starter 提供 TraceId，SpanId 需由接入方的追踪组件提供
+- 日志输出 MDC 中已有的 TraceId / SpanId；Web Starter 提供 TraceId，SpanId 可由 [`mimir-boot-starter-tracing`](mimir-boot-starters/mimir-boot-starter-tracing/README.md) 或接入方的追踪组件提供
 - HTTP 访问日志（慢接口自动记录为 WARN）
 - 多环境配置（开发环境输出到控制台和文件；生产环境按 logger 分流，根日志保留控制台输出）
 
@@ -201,7 +203,6 @@ bash scripts/engineering.sh quality --mode full --source worktree
 - 字段加解密（`@TableField(typeHandler = StringCryptoTypeHandler.class)`）
 - MyBatis v2 密文读取使用 `mimir.boot.mybatis.crypto-context`，写入开关
   `mimir.boot.mybatis.crypto-v2-write-enabled` 默认关闭；启用前需完成全实例读取升级和列容量预检。
-- 三个枚举提供 `fromCodeOrNull`，旧 `fromCode` fallback 保持兼容。
 
 详细文档请参考 [mimir-boot-starter-mybatis/README.md](mimir-boot-starters/mimir-boot-starter-mybatis/README.md)
 
@@ -223,6 +224,7 @@ mimir-boot/
 │   ├── mimir-boot-starter-rpc-core/       # RPC 通用治理核心
 │   ├── mimir-boot-starter-dubbo/          # Dubbo 专用治理
 │   ├── mimir-boot-starter-feign/          # Feign 专用治理
+│   ├── mimir-boot-starter-tracing/        # 链路追踪与 OTLP 导出（可选）
 │   └── mimir-boot-starter-test/           # 测试启动器
 └── README.md                              # 本文件
 ```
@@ -253,6 +255,7 @@ graph TD
     Starters --> RPCCore[mimir-boot-starter-rpc-core<br/>RPC 通用治理核心]
     Starters --> Dubbo[mimir-boot-starter-dubbo<br/>Dubbo 专用治理]
     Starters --> Feign[mimir-boot-starter-feign<br/>Feign 专用治理]
+    Starters --> Tracing[mimir-boot-starter-tracing<br/>链路追踪启动器]
     
     Log --> Common
     Log -.test.-> Test
@@ -271,10 +274,15 @@ graph TD
     RPCCore --> Common
     RPCCore -.test.-> Test
     Dubbo --> RPCCore
+    Dubbo -.test.-> Tracing
     Dubbo -.test.-> Test
     Feign --> RPCCore
     Feign -.test.-> Test
     Feign -.test.-> Web
+    Tracing -.optional.-> Web
+    Tracing -.optional.-> Log
+    Tracing -.optional.-> RPCCore
+    Tracing -.test.-> Test
     
     style Root fill:#e1f5ff
     style Parent fill:#fff4e1
@@ -289,10 +297,10 @@ graph TD
 
 - **根模块和 Starter 聚合模块发出的实线箭头**：模块聚合关系
 - **其余实线箭头**：编译依赖关系
-- **虚线箭头**：按标签区分依赖管理、构建插件和仅测试使用的依赖（`test`）
+- **虚线箭头**：按标签区分依赖管理、构建插件、可选适配（`optional`）和仅测试使用的依赖（`test`）
 - **颜色说明**：
   - 🔵 蓝色：根模块
-  - 🟡 黄色：基础设施模块（Parent、BOM）
+  - 🟡 黄色：基础设施模块（Parent、BOM、Code Quality）
   - 🟢 绿色：核心公共模块（Common）
   - 🟣 紫色：Starter 聚合模块
   - 🔴 粉色：测试模块
@@ -307,13 +315,14 @@ graph TD
 
 - **CI（.github/workflows/ci.yml）**
   - 本地工作区与 CI 共用完整验收：`bash scripts/engineering.sh quality --mode full --source worktree`；pre-push 使用同一入口执行 quick 检查。
-  - 本地默认 `RUN_SONAR=false`；Sonar 仅在 push 到 `main`/`develop` 且配置 `SONAR_TOKEN`、`SONAR_ORGANIZATION` 和 `SONAR_PROJECT_KEY` 时执行。
+  - 本地默认 `RUN_SONAR=false`；CI 对 `main` 的 push 及目标为 `main` 的同仓库非 Dependabot Pull Request 强制设置 `RUN_SONAR=true`，缺少任一 Sonar 凭据（`SONAR_TOKEN`、`SONAR_ORGANIZATION`、`SONAR_PROJECT_KEY`）时会直接阻断失败；fork 与 Dependabot PR 不注入凭据并以 `RUN_SONAR=false` 仅执行基础完整门禁（`develop` 分支单独 push 不触发 `ci.yml`）。
 
-- **Release PR 与自动打 Tag（.github/workflows/release-please.yml）**
-  - `main` 有新提交时自动创建 Release PR；合并后创建 `vX.Y.Z` Tag，并在公开制品校验通过后创建 GitHub Release。
+- **Release PR（.github/workflows/release-please.yml）与自动打 Tag（.github/workflows/create-tag.yml）**
+  - `release-please.yml` 在 `main` 有新提交时自动创建或更新 Release PR（不创建 Tag 或 GitHub Release）。
+  - Release PR 合并到 `main` 后，由 `create-tag.yml` 校验合并提交与版本 manifest，并在该合并 SHA 上创建 `vX.Y.Z` Tag。
 
 - **发布（.github/workflows/release.yml）**
-  - Tag 触发发布门禁，发布后验证 Maven Central 公开制品可见性；制品按发布选择发送到 GitHub Packages（GPR）和/或 Maven Central，正式版需显式 GPG 签名。
+  - Tag 触发发布前完整门禁，上传制品到 GitHub Packages（GPR）与经显式 GPG 签名的 Maven Central，验证 Central 公开制品可见性后创建 GitHub Release，并自动回写下一开发版本 `-SNAPSHOT`；手动补偿时按所选动作独立执行。
 
 工具职责、运行条件及各子命令见[工程工具说明](tools/engineering/README.md)。
 

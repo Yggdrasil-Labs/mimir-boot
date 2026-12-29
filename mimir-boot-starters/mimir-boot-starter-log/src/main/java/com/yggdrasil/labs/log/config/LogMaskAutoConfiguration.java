@@ -27,9 +27,9 @@ import ch.qos.logback.classic.pattern.ClassicConverter;
  * <p>功能说明：
  *
  * <ul>
- *   <li>自动注册敏感信息脱敏转换器
- *   <li>支持通过配置文件自定义脱敏规则
- *   <li>提供日志脱敏的开关控制
+ *   <li>在应用上下文刷新与环境就绪时，将 {@link LogMaskProperties} 中的预置与自定义脱敏规则同步至 Logback {@link LoggerContext} 与
+ *       {@link SensitiveDataConverter}
+ *   <li>转换器由 Logback XML 的 {@code <conversionRule>} 注册，通过规则列表启用，无独立布尔开关
  * </ul>
  *
  * @author Yggdrasil Labs

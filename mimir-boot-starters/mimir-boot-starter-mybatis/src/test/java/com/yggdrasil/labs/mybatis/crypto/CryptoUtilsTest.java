@@ -279,6 +279,17 @@ class CryptoUtilsTest extends BaseUnitTest {
         assertEquals("first", CryptoUtils.decrypt(first, key, "same-application"));
     }
 
+    @Test
+    void invalid_base64_key_does_not_expose_decoder_exception_cause() {
+        IllegalStateException thrown =
+                assertThrows(
+                        IllegalStateException.class,
+                        () -> CryptoUtils.encrypt("secret", "!!!invalid-key!!!"));
+        assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
+        assertEquals("Invalid Base64 AES key", thrown.getCause().getMessage());
+        assertNull(thrown.getCause().getCause());
+    }
+
     private static String fixedV1Ciphertext(String plaintext, String key) throws Exception {
         byte[] iv = "fixed-v1-iv!".getBytes(StandardCharsets.UTF_8);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");

@@ -319,6 +319,17 @@ class MimirArchRulesTest {
         assertTrue(failure.getMessage().contains("rootPackage"));
     }
 
+    @Test
+    void cyclesRejectMissingRootPackageClassesButAllowSingleRootPackage() throws Exception {
+        JavaClasses classes =
+                classes(Map.of("sample.RootOnly", FixtureCompiler.type("sample.RootOnly", "")));
+        MimirArchRules.noCycles("sample").check(classes);
+
+        var typoRule = MimirArchRules.noCycles("sample.typo");
+        AssertionError failure = assertThrows(AssertionError.class, () -> typoRule.check(classes));
+        assertTrue(failure.getMessage().contains("sample.typo"), failure.getMessage());
+    }
+
     private JavaClasses classes(Map<String, String> sources) throws Exception {
         return new ClassFileImporter().importPath(FixtureCompiler.compile(directory, sources));
     }

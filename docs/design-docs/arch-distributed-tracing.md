@@ -1,8 +1,9 @@
 ---
 id: distributed-tracing
-status: draft
+status: verified
 owner: Mimir Boot
 created: 2026-12-01
+updated: 2026-12-29
 ---
 
 # 标准调用链的模块边界与观测归属 RFC
@@ -46,4 +47,4 @@ flowchart LR
 
 本提案新增一个 Maven 制品，并为 Web、Log 和 RPC 引入可选协作接口。已有公开 Bridge、旧头和默认装配须接受回归验证。关闭两个 Mimir 开关可退回旧路径。只需停止 Mimir 发送时单独关闭导出。未引入数据迁移或跨服务同时升级要求；标准父子链路只覆盖参与 W3C 传播的服务。
 
-2026-12-03，维护者要求创建 feature 分支并开始实施 v2.5.0，据此按本提案启动 T1。候选制品、协议与运行期的完整验证待执行。实施依据见[接入设计](../active/v2.5.0/distributed-tracing/design.md)和[实施计划](../active/v2.5.0/distributed-tracing/plan.md)。
+2026-12-03，维护者批准并启动 v2.5.0 实施；主体实现及 T1–T5 本地验收（嵌入式 Tomcat、Feign、Dubbo 双提供端故障转移、任务传播、回环 OTLP 及完整工程门禁）已合入 `develop`/`main`（本地候选版本 `2.4.1-SNAPSHOT`），远程 CI、SonarCloud 分析与正式发布后消费者验证待发版流程完成。接入细节与实施核对见[接入设计](../active/v2.5.0/distributed-tracing/design.md)和[实施计划](../active/v2.5.0/distributed-tracing/plan.md)。

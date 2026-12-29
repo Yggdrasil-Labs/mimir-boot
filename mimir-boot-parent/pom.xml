@@ -677,7 +677,7 @@
             </properties>
         </profile>
 
-        <!-- 2. precheck - 提交前检查：测试、覆盖率与格式 -->
+        <!-- 2. precheck - 提交前检查：测试、覆盖率、格式与 PMD/CPD -->
         <profile>
             <id>precheck</id>
             <properties>

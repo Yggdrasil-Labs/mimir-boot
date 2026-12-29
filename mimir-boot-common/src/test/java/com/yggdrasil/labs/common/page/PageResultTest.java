@@ -69,6 +69,11 @@ class PageResultTest {
     }
 
     @Test
+    void empty_from_null_request_throws_illegal_argument_exception() {
+        assertThrows(IllegalArgumentException.class, () -> PageResult.empty((PageRequest) null));
+    }
+
+    @Test
     void calculatesMaxTotalPagesWithoutOverflow() {
         PageResult<Integer> result = PageResult.of(List.of(), Long.MAX_VALUE, 1L, 1000L);
 

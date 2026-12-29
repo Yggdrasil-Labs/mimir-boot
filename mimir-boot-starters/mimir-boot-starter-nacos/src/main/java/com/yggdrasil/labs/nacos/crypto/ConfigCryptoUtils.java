@@ -224,11 +224,18 @@ public class ConfigCryptoUtils {
                 cipher.doFinal(Base64.getDecoder().decode(ciphertext)), StandardCharsets.UTF_8);
     }
 
+    // Base64 解码异常可能携带密钥字符片段，转换为固定描述且不保留原始解码 cause。
+    @SuppressWarnings("PMD.PreserveStackTrace")
     private static SecretKeySpec toAesKey(String key) {
         if (key == null || key.isBlank()) {
             throw new IllegalArgumentException("加密密钥不能为空");
         }
-        byte[] decoded = Base64.getDecoder().decode(key);
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(key);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("非法的 Base64 AES 密钥");
+        }
         if (decoded.length != 16 && decoded.length != 24 && decoded.length != 32) {
             throw new IllegalArgumentException("AES 密钥长度必须为 128、192 或 256 位");
         }

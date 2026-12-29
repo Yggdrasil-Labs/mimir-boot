@@ -79,4 +79,22 @@ class TraceMdcScopeTest {
         assertThrows(IllegalArgumentException.class, () -> TraceMdcScope.capture((String[]) null));
         assertThrows(IllegalArgumentException.class, () -> TraceMdcScope.capture("k", null));
     }
+
+    @Test
+    void closePreservesFirstFailureAndAttachesSubsequentFailuresAsSuppressed() {
+        IllegalStateException first = new IllegalStateException("恢复 k2 失败");
+        IllegalArgumentException second = new IllegalArgumentException("恢复 k1 失败");
+        try (var mdc = Mockito.mockStatic(MDC.class)) {
+            mdc.when(() -> MDC.get("k1")).thenReturn("old-1");
+            mdc.when(() -> MDC.get("k2")).thenReturn("old-2");
+            TraceMdcScope scope = TraceMdcScope.capture("k1", "k2");
+            mdc.when(() -> MDC.put("k2", "old-2")).thenThrow(first);
+            mdc.when(() -> MDC.put("k1", "old-1")).thenThrow(second);
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class, scope::close);
+            assertSame(first, thrown);
+            assertEquals(1, thrown.getSuppressed().length);
+            assertSame(second, thrown.getSuppressed()[0]);
+        }
+    }
 }

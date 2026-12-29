@@ -25,11 +25,23 @@ public abstract class PageQuery extends Query {
     private PageRequest page = new PageRequest();
 
     /**
+     * 设置分页参数；传入 {@code null} 时回退默认 {@link PageRequest}，避免 JSON {@code {"page": null}} 产生空引用。
+     *
+     * @param page 分页参数
+     */
+    public void setPage(PageRequest page) {
+        this.page = page == null ? new PageRequest() : page;
+    }
+
+    /**
      * 转换为 PageRequest
      *
      * @return PageRequest
      */
     public PageRequest toPageRequest() {
+        if (page == null) {
+            page = new PageRequest();
+        }
         return page;
     }
 }

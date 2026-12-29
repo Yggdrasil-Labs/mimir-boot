@@ -419,6 +419,16 @@ class RpcHookChainTest {
                 events);
     }
 
+    @Test
+    void shouldRejectNullPrimaryErrorOnCompleteFailure() {
+        RpcHookInvocation invocation = new RpcHookChain(List.of()).open(context());
+        invocation.before();
+        RpcCallResult failureResult =
+                RpcCallResult.failure(Duration.ZERO, new RuntimeException("e"));
+        Assertions.assertThrows(
+                NullPointerException.class, () -> invocation.completeFailure(failureResult, null));
+    }
+
     private static RpcCallContext context() {
         return context("m1");
     }

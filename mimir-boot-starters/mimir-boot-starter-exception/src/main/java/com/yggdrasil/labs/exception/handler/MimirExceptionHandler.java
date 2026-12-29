@@ -181,9 +181,11 @@ public class MimirExceptionHandler {
                 e.getBindingResult().getFieldErrors().stream()
                         .map(
                                 error ->
-                                        sanitizeForLog(error.getField())
-                                                + ": "
-                                                + sanitizeForLog(error.getDefaultMessage()))
+                                        error.isBindingFailure()
+                                                ? "[bindingFailure]"
+                                                : sanitizeForLog(error.getField())
+                                                        + ": "
+                                                        + sanitizeForLog(error.getDefaultMessage()))
                         .collect(Collectors.toCollection(ArrayList::new));
         log.warn("参数校验异常: errors={}, uri={}", logErrors, sanitizeForLog(request.getRequestURI()));
         String code = ErrorCode.PARAM_INVALID.getCode();
@@ -221,7 +223,11 @@ public class MimirExceptionHandler {
                         .collect(Collectors.toCollection(ArrayList::new));
         ArrayList<String> logErrors =
                 e.getBindingResult().getFieldErrors().stream()
-                        .map(error -> sanitizeForLog(error.getDefaultMessage()))
+                        .map(
+                                error ->
+                                        error.isBindingFailure()
+                                                ? "[bindingFailure]"
+                                                : sanitizeForLog(error.getDefaultMessage()))
                         .collect(Collectors.toCollection(ArrayList::new));
         log.warn("参数绑定异常: errors={}, uri={}", logErrors, sanitizeForLog(request.getRequestURI()));
         String code = ErrorCode.PARAM_INVALID.getCode();

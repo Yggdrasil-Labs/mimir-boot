@@ -510,4 +510,71 @@ class ConfigDecryptProcessorTest {
         processor.process(environment);
         assertEquals("v2-secret", environment.getProperty("app.secret"));
     }
+
+    @Test
+    void concurrentReadsNeverObserveRawCiphertextDuringInPlaceOverlayRefresh() throws Exception {
+        Map<String, Object> raw = new java.util.concurrent.ConcurrentHashMap<>();
+        String first = ConfigCryptoUtils.encrypt("plain-v1", testKey);
+        String second = ConfigCryptoUtils.encrypt("plain-v2", testKey);
+        raw.put("app.secret", "ENC(" + first + ")");
+        environment.getPropertySources().addFirst(new MapPropertySource("nacos-live", raw));
+        ConfigDecryptProcessor processor = new ConfigDecryptProcessor(properties);
+        processor.process(environment);
+
+        java.util.concurrent.atomic.AtomicBoolean running =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        java.util.concurrent.atomic.AtomicReference<String> leaked =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.ExecutorService executor =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<?> reader =
+                    executor.submit(
+                            () -> {
+                                while (running.get()) {
+                                    String value = environment.getProperty("app.secret");
+                                    if (value == null || value.startsWith("ENC(")) {
+                                        leaked.set(String.valueOf(value));
+                                        break;
+                                    }
+                                }
+                            });
+            for (int round = 0; round < 50 && leaked.get() == null; round++) {
+                raw.put("app.secret", "ENC(" + (round % 2 == 0 ? second : first) + ")");
+                processor.process(environment);
+            }
+            running.set(false);
+            reader.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertNull(leaked.get(), "并发读取期间不应观察到未解密密文或 null");
+        } finally {
+            running.set(false);
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void relocatesOverlayBeforeTargetWhenTargetSourceMovesAheadOfExistingOverlay() {
+        String first = ConfigCryptoUtils.encrypt("secret-v1", testKey);
+        String second = ConfigCryptoUtils.encrypt("secret-v2", testKey);
+        environment
+                .getPropertySources()
+                .addFirst(
+                        new MapPropertySource(
+                                "nacos-reordered", Map.of("app.secret", "ENC(" + first + ")")));
+        ConfigDecryptProcessor processor = new ConfigDecryptProcessor(properties);
+        processor.process(environment);
+        assertEquals("secret-v1", environment.getProperty("app.secret"));
+
+        // 模拟外部刷新将目标属性源移除并重新插到既有解密覆盖层之前（优先级反超覆盖层）。
+        environment.getPropertySources().remove("nacos-reordered");
+        environment
+                .getPropertySources()
+                .addFirst(
+                        new MapPropertySource(
+                                "nacos-reordered", Map.of("app.secret", "ENC(" + second + ")")));
+        assertTrue(environment.getProperty("app.secret").startsWith("ENC("));
+
+        processor.process(environment);
+        assertEquals("secret-v2", environment.getProperty("app.secret"));
+    }
 }

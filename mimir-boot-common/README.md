@@ -133,6 +133,7 @@ PageRequest sortedRequest = PageRequest.of(1L, 10L, "createTime", "DESC");
 
 - 无参构造设置有效默认值；setter 写入后立即校正，直接 getter 和 `PageQuery.toPageRequest()` 可读取已校正的值。与旧行为相比，非法输入不再原样保留到显式校验时。
 - `validateAndCorrect()` 仍可显式调用，`getOffset()` 仍再次校验并在乘法溢出时抛出 `IllegalArgumentException`。反射直接写字段、自定义 Jackson 字段访问和历史 Java 序列化数据不属于 setter 绑定保证范围，读取后应显式校验。
+- **排序字段安全边界**：`validateAndCorrect()` 仅校正 `pageIndex`、`pageSize` 与 `orderDirection`，**不会**对 `orderBy` 执行列名白名单过滤或转义。持久层在将 `orderBy` 映射为 SQL 排序子句前，必须先通过业务侧允许列白名单校验，严禁直接拼接用户输入。
 
 - **PageResult** - 分页结果
 
@@ -158,6 +159,8 @@ PageResult<User> result = PageResult.of(users, totalCount, pageIndex, pageSize);
 - `PageResult.empty(pageIndex, pageSize)` - 创建空分页结果
 - `PageResult.empty(PageRequest)` - 从分页请求创建空分页结果
 - `pageResult.map(mapper)` - 逐条映射为新的分页结果（v2.4.0）
+
+**参数校验边界**：`new PageResult<>(...)`、`PageResult.of(...)` 与 `PageResult.empty(pageIndex, pageSize)` 要求 `totalCount`、`pageIndex`、`pageSize` 均非 `null` 且满足 `totalCount >= 0`、`pageIndex >= 1`、`pageSize >= 1`（`data` 允许为 `null`）；`PageResult.empty(PageRequest)` 额外要求 `pageRequest` 非 `null`。违反任一条件时抛出 `IllegalArgumentException`。
 
 **逐条映射（`map`）：**
 
@@ -223,6 +226,7 @@ return R.success(BatchResult.of(items)); // 请求已处理完，逐项状态决
 
 - **CommonConstants** - 通用常量（分页、编码、日期格式等）
 - **CacheConstants** - 缓存常量（缓存名称、过期时间等）
+- **HttpHeaderConstants** - HTTP 请求头常量（TraceId、RequestId、用户/租户及代理 IP 头名）
 
 ### 6. 注解
 
@@ -240,9 +244,9 @@ try (MdcScope scope = MdcScope.put("traceId", traceId, "requestId", requestId)) 
 }
 ```
 
-可用工厂：`put(key, value)`、`put(key1, value1, key2, value2)`、`remove(key)`、`capture(keys...)`、`noop()`。仓库 PMD 规则 `AvoidDirectMdcMutation` 会在主源码中拦截未经豁免的直接 `MDC` 写调用。
+可用工厂：`put(key, value)`、`put(key1, value1, key2, value2)`、`remove(key)`、`capture(keys...)`、`noop()`。使用 `capture(keys...)` 捕获键后，可在作用域关闭前通过实例方法 `set(key1, value1, key2, value2)` 原地更新已捕获的键（若传入未捕获的键、或在作用域已关闭/为 `noop()` 时调用会抛出异常）。仓库 PMD 规则 `AvoidDirectMdcMutation` 会在主源码中拦截未经豁免的直接 `MDC` 写调用。
 
-### 7. DTO/VO 基础模型（COLA 4.0 架构）
+### 8. DTO/VO 基础模型（COLA 4.0 架构）
 
 - **BaseDTO** - 基础数据传输对象
   - 字段：createTime, updateTime, createBy, updateBy, remark
@@ -262,7 +266,7 @@ try (MdcScope scope = MdcScope.put("traceId", traceId, "requestId", requestId)) 
 
 - **PageQuery** - 分页查询对象
   - 继承：`Query`
-  - 组合：`PageRequest page`
+  - 组合：`PageRequest page`（当显式或经反序列化将 `page` 设为 `null` 时，setter 与 `toPageRequest()` 均回退为新的默认 `PageRequest`）
   - 用途：封装分页查询参数
 
 <a id="使用示例-1"></a>
@@ -308,9 +312,10 @@ public class UserVO extends BaseVO {
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-common</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 ### 2. 使用示例
 

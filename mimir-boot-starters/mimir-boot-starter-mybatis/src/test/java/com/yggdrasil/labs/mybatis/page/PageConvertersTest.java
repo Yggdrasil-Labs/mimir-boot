@@ -158,4 +158,9 @@ class PageConvertersTest extends BaseUnitTest {
         assertThrows(
                 IllegalArgumentException.class, () -> PageConverters.toMybatisPage(firstOverflow));
     }
+
+    @Test
+    void testToPageResultRejectsNullPage() {
+        assertThrows(IllegalArgumentException.class, () -> PageConverters.toPageResult(null));
+    }
 }

@@ -9,6 +9,7 @@ import java.lang.annotation.*;
  *
  * @author Yggdrasil Labs
  * @since 1.0.0
+ * @deprecated v2.2.1 起弃用且无内置运行时消费者，计划于 3.0 移除。
  */
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)

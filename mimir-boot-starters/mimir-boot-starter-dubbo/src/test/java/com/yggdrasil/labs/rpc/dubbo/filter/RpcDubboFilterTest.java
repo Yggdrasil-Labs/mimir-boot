@@ -943,6 +943,30 @@ class RpcDubboFilterTest {
         }
     }
 
+    @Test
+    void shouldHandleNullKeysNullValuesAndCaseInsensitiveOverwriteDuringBridgeInjection() {
+        RpcInvocation invocation = new RpcInvocation();
+        invocation.setMethodName("injectCase");
+        invocation.setAttachment("X-Remove", "stale");
+        invocation.setAttachment("X-Trace-Id", "old-trace");
+        Invoker<?> invoker = mockInvoker();
+        Result result = new AppResponse("ok");
+        when(invoker.invoke(invocation)).thenReturn(result);
+        Map<String, String> injected = new HashMap<>();
+        injected.put(null, "ignored");
+        injected.put("x-remove", null);
+        injected.put("x-trace-id", "new-trace");
+        when(tracerBridge.inject(any())).thenReturn(injected);
+
+        assertSame(result, filter.invoke(invoker, invocation));
+        Map<String, Object> finalAttachments = invocation.getObjectAttachments();
+        assertFalse(finalAttachments.containsKey("X-Remove"));
+        assertFalse(finalAttachments.containsKey("x-remove"));
+        assertFalse(finalAttachments.containsKey("X-Trace-Id"));
+        assertEquals("new-trace", finalAttachments.get("x-trace-id"));
+        assertFalse(finalAttachments.containsKey(null));
+    }
+
     private Invoker<?> mockInvoker() {
         return mockInvoker(CommonConstants.CONSUMER_SIDE);
     }

@@ -113,7 +113,15 @@ public class MdcUtil {
         return get(TENANT_ID);
     }
 
-    /** 设置上下文值 */
+    /**
+     * 设置上下文值。
+     *
+     * <p>{@code value} 为 {@code null} 或空字符串时静默跳过并保留已有键；当 {@code value} 非空且 {@code key} 为 {@code
+     * null} 时，底层 {@link org.slf4j.MDC#put(String, String)} 会抛出 {@link IllegalArgumentException}。
+     *
+     * @param key MDC 键名（{@code value} 非空时不能为 {@code null}）
+     * @param value MDC 值（为 {@code null} 或空串时跳过）
+     */
     // Log Starter 公开 MDC 工具门面，保留既有直接操作语义。
     @SuppressWarnings("PMD.AvoidDirectMdcMutation")
     public static void put(String key, String value) {

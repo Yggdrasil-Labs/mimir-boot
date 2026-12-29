@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,6 +49,45 @@ class ExportDiagnosticsTest {
             assertThat(provider.forceFlush().join(2, TimeUnit.SECONDS).isSuccess()).isTrue();
             assertThat(exporter.sent.get()).isEqualTo(3);
         }
+    }
+
+    @Test
+    void sanitizingExporterRateLimitsFailureDiagnosticsForFailedResultsAndExceptions(
+            CapturedOutput output) {
+        var diagnostics = new ExportDiagnostics();
+        SpanExporter failedResultExporter = exporterOf(CompletableResultCode::ofFailure);
+        SpanExporter throwingExporter =
+                exporterOf(
+                        () -> {
+                            throw new IllegalStateException("network down");
+                        });
+        var resource = io.opentelemetry.sdk.resources.Resource.empty();
+        var failedWrapper = new SanitizingSpanExporter(failedResultExporter, resource, diagnostics);
+        var throwingWrapper = new SanitizingSpanExporter(throwingExporter, resource, diagnostics);
+
+        assertThat(failedWrapper.export(java.util.List.of()).isSuccess()).isFalse();
+        assertThat(failedWrapper.export(java.util.List.of()).isSuccess()).isFalse();
+        assertThat(throwingWrapper.export(java.util.List.of()).isSuccess()).isFalse();
+        assertThat(output.getAll()).containsOnlyOnce("Mimir OTLP 导出失败");
+    }
+
+    private static SpanExporter exporterOf(Supplier<CompletableResultCode> onExport) {
+        return new SpanExporter() {
+            @Override
+            public CompletableResultCode export(Collection<SpanData> spans) {
+                return onExport.get();
+            }
+
+            @Override
+            public CompletableResultCode flush() {
+                return CompletableResultCode.ofSuccess();
+            }
+
+            @Override
+            public CompletableResultCode shutdown() {
+                return CompletableResultCode.ofSuccess();
+            }
+        };
     }
 
     private static final class BlockedExporter implements SpanExporter {

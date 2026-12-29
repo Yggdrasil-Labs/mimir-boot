@@ -3,6 +3,7 @@ package com.yggdrasil.labs.rpc.core.hook;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
@@ -68,6 +69,7 @@ final class RpcHookLifecycle {
     }
 
     void completeFailure(RpcCallResult result, Throwable primaryError) {
+        Objects.requireNonNull(primaryError, "primaryError 不能为 null");
         if (!claimCompletion()) {
             return;
         }

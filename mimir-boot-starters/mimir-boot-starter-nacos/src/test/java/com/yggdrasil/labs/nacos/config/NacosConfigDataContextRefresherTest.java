@@ -1,11 +1,23 @@
 package com.yggdrasil.labs.nacos.config;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.SpringApplication;
+import org.springframework.cloud.autoconfigure.RefreshAutoConfiguration.RefreshProperties;
+import org.springframework.cloud.context.config.ContextRefreshedWithApplicationEvent;
+import org.springframework.cloud.context.environment.EnvironmentChangeEvent;
+import org.springframework.cloud.context.scope.refresh.RefreshScope;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
@@ -85,6 +97,99 @@ class NacosConfigDataContextRefresherTest {
 
         assertSame(application, live.getPropertySources().get("document-1"));
         assertSame(empty, live.getPropertySources().get("empty-resource"));
+    }
+
+    @Test
+    void directUpdateEnvironmentOutsideRefreshEnvironmentDoesNotLeakSyncState() {
+        try (AnnotationConfigApplicationContext context =
+                new AnnotationConfigApplicationContext()) {
+            context.refresh();
+            NacosConfigDataContextRefresher refresher =
+                    new NacosConfigDataContextRefresher(
+                            context, new RefreshScope(), new RefreshProperties());
+            bindApplication(refresher, context);
+            refresher.updateEnvironment();
+            assertFalse(
+                    NacosConfigDataContextRefresher.consumeRecentlySynced(
+                            context.getEnvironment()));
+        }
+    }
+
+    @Test
+    void refreshEnvironmentDeduplicatesEventOnceAndCleansThreadLocalOnFailure() {
+        try (AnnotationConfigApplicationContext context =
+                new AnnotationConfigApplicationContext()) {
+            context.refresh();
+            AtomicInteger decryptCalls = new AtomicInteger();
+            NacosEncryptAutoConfiguration autoConfig =
+                    new NacosEncryptAutoConfiguration(new NacosEncryptProperties()) {
+                        @Override
+                        void processDecrypt(ConfigurableEnvironment environment) {
+                            decryptCalls.incrementAndGet();
+                        }
+                    };
+            autoConfig.setApplicationContext(context);
+            context.getEnvironment()
+                    .getPropertySources()
+                    .addFirst(
+                            new MapPropertySource(
+                                    "encrypt-props",
+                                    Map.of("mimir.boot.nacos.encrypt.enabled", "true")));
+
+            NacosConfigDataContextRefresher refresher =
+                    new NacosConfigDataContextRefresher(
+                            context, new RefreshScope(), new RefreshProperties()) {
+                        @Override
+                        protected void updateEnvironment() {
+                            super.updateEnvironment();
+                            autoConfig.onEnvironmentChange(
+                                    new EnvironmentChangeEvent(context, java.util.Set.of("k")));
+                            autoConfig.onEnvironmentChange(
+                                    new EnvironmentChangeEvent(context, java.util.Set.of("k")));
+                        }
+                    };
+            bindApplication(refresher, context);
+            refresher.refreshEnvironment();
+            // 首次事件命中栈帧去重跳过，第二次独立事件正常触发解密；刷新结束后 ThreadLocal 已清理。
+            assertEquals(1, decryptCalls.get());
+            assertFalse(
+                    NacosConfigDataContextRefresher.consumeRecentlySynced(
+                            context.getEnvironment()));
+
+            NacosConfigDataContextRefresher failingRefresher =
+                    new NacosConfigDataContextRefresher(
+                            context, new RefreshScope(), new RefreshProperties()) {
+                        @Override
+                        protected void updateEnvironment() {
+                            super.updateEnvironment();
+                            assertTrue(
+                                    NacosConfigDataContextRefresher.consumeRecentlySynced(
+                                            context.getEnvironment()));
+                            throw new IllegalStateException("refresh failed");
+                        }
+                    };
+            bindApplication(failingRefresher, context);
+            assertThrows(IllegalStateException.class, failingRefresher::refreshEnvironment);
+            assertFalse(
+                    NacosConfigDataContextRefresher.consumeRecentlySynced(
+                            context.getEnvironment()));
+        }
+    }
+
+    private static void bindApplication(
+            NacosConfigDataContextRefresher refresher, AnnotationConfigApplicationContext context) {
+        if (!context.getEnvironment().getPropertySources().contains("defaultProperties")) {
+            context.getEnvironment()
+                    .getPropertySources()
+                    .addLast(
+                            new MapPropertySource(
+                                    "defaultProperties",
+                                    Map.of("spring.cloud.nacos.config.enabled", "false")));
+        }
+        SpringApplication application = new SpringApplication(Object.class);
+        application.setDefaultProperties(Map.of("spring.cloud.nacos.config.enabled", "false"));
+        refresher.onApplicationEvent(
+                new ContextRefreshedWithApplicationEvent(application, new String[0], context));
     }
 
     private ManagedNacosPropertySource owned(NacosConfigDataResourceKey resource, String name) {

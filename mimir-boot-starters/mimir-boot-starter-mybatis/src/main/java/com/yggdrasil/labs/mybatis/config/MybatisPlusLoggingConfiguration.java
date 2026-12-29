@@ -35,8 +35,8 @@ public class MybatisPlusLoggingConfiguration {
     /**
      * 注册 JSON SQL 日志拦截器
      *
-     * <p>启用条件： 1. 如果显式配置了 enable-json-sql-log，则使用配置值 2. 如果未配置，则在 dev、local、test 环境自动启用 3. 可通过
-     * mimir.boot.mybatis.enable-json-sql-log=false 显式禁用
+     * <p>启用条件： 1. 如果显式配置了 enable-json-sql-log，则使用配置值 2. 如果未配置，则在 dev、local、development、test 环境自动启用
+     * 3. 可通过 mimir.boot.mybatis.enable-json-sql-log=false 显式禁用
      */
     @Bean
     @ConditionalOnBooleanProperty("mimir.boot.mybatis.enable-json-sql-log")
@@ -44,7 +44,7 @@ public class MybatisPlusLoggingConfiguration {
         // 判断是否真正启用
         Boolean enableJson = properties.getEnableJsonSqlLog();
         if (enableJson == null) {
-            // 未配置时，只在 dev/local/test 环境启用
+            // 未配置时，只在 dev/local/development/test 环境启用
             boolean isDevOrTest =
                     environment.acceptsProfiles(Profiles.of("dev", "local", "development", "test"));
             if (!isDevOrTest) {

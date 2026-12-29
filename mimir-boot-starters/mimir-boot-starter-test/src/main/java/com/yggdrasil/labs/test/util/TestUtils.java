@@ -216,9 +216,29 @@ public final class TestUtils {
 
     // ========== 测试环境清理 ==========
 
-    /** 清理测试环境（MDC、ThreadLocal 等） */
+    /** 清理测试环境（MDC 上下文及通过 LogTestUtils 挂载的日志捕获器） */
     public static void cleanupTestEnvironment() {
         clearMdc();
-        // 可以在这里添加其他清理逻辑
+        cleanupLogCapturersIfPresent();
+    }
+
+    private static void cleanupLogCapturersIfPresent() {
+        try {
+            Class.forName(
+                    "ch.qos.logback.core.read.ListAppender",
+                    false,
+                    TestUtils.class.getClassLoader());
+        } catch (ClassNotFoundException | LinkageError ignored) {
+            return;
+        }
+        LogbackCleanupBridge.cleanupAll();
+    }
+
+    private static final class LogbackCleanupBridge {
+        private LogbackCleanupBridge() {}
+
+        private static void cleanupAll() {
+            LogTestUtils.cleanupAll();
+        }
     }
 }

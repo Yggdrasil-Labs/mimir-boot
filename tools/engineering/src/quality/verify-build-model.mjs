@@ -105,7 +105,12 @@ export async function recursiveReactorPoms(pom, seen = new Set()) {
 function command(executable, args, label) {
     let result;
     try {
-        result = spawnSync(executable, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+        result = spawnSync(executable, args, {
+            cwd: ROOT,
+            env: { ...process.env, MAVEN_SKIP_RC: '1', MAVEN_ARGS: '' },
+            encoding: 'utf8',
+            maxBuffer: 16 * 1024 * 1024,
+        });
     } catch (error) {
         throw new BuildModelToolError(`${label}：${error.message}`);
     }

@@ -12,7 +12,7 @@
 - ✅ 支持多环境配置（dev/test/prod）
 - ✅ 异步写入，提升性能
 - ✅ **敏感信息脱敏**：按配置启用密码、账号、身份证号等预置规则或自定义规则 ✨
-- ✅ **TraceId & SpanId 格式支持**：输出 MDC 中的值，可与 Micrometer Tracing 集成 🔍
+- ✅ **TraceId & SpanId 格式支持**：输出 MDC 中的值，可与 [Tracing Starter](../mimir-boot-starter-tracing/README.md) 或 Micrometer Tracing 集成 🔍
 - ✅ **访问日志**（access.log）：记录每个请求的 IP、URI、耗时、状态等信息，慢接口自动 WARN 📊
 
 ## 快速开始
@@ -23,9 +23,10 @@
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-starter-log</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 默认无需排除依赖，直接引入即可使用；如果项目已使用 Log4j2 等其他日志实现，请按下方冲突处理说明迁移。
 
@@ -76,22 +77,25 @@ public class HelloController {
 </dependency>
 ```
 
-#### 方式3：与 Micrometer Tracing 集成（推荐）✨
+#### 方式3：接入链路追踪输出 TraceId / SpanId（推荐）
 
-**引入依赖**：
+**标准方式：引入 [Mimir Boot Tracing Starter](../mimir-boot-starter-tracing/README.md)**（推荐，统一接管 MVC、Feign/Dubbo 与 `TracingTasks` 的 W3C `traceId`/`spanId` 并自动同步至 MDC）：
 
 ```xml
-<!-- Micrometer Tracing -->
 <dependency>
-    <groupId>io.micrometer</groupId>
-    <artifactId>micrometer-tracing-bridge-brave</artifactId>
-</dependency>
-<!-- 或 OpenTelemetry -->
-<dependency>
-    <groupId>io.micrometer</groupId>
-    <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    <groupId>io.github.yggdrasil-labs</groupId>
+    <artifactId>mimir-boot-starter-tracing</artifactId>
 </dependency>
 ```
+
+```yaml
+mimir:
+  boot:
+    tracing:
+      enabled: true
+```
+
+若应用未启用 Mimir 标准追踪、而是自行管理 Micrometer Tracing，也可直接引入 `io.micrometer:micrometer-tracing-bridge-otel` 或 `io.micrometer:micrometer-tracing-bridge-brave` 配合输出；本 Starter 仅负责从 MDC 读取 `%X{traceId}` 和 `%X{spanId}`。
 
 **使用方式**：
 
@@ -101,18 +105,18 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RestController
 public class TraceController {
-    
+
     @GetMapping("/api/user/{id}")
     public String getUser(@PathVariable String id) {
-        // 引入 Micrometer Tracing 后，TraceId 和 SpanId 会注入 MDC
+        // 启用链路追踪后，TraceId 和 SpanId 会自动同步到 MDC
         log.info("查询用户: id={}", id);
-        
+
         processRequest();
-        
+
         log.info("请求处理完成");
         return "success";
     }
-    
+
     private void processRequest() {
         log.debug("处理业务逻辑");
     }
@@ -360,7 +364,7 @@ mimir:
 
 启用后，10 组字段型预置规则——`password`、`token`、`secret`、`api_key`、`account`、`id_card`、`phone`、`bank_card`、`email`、`name`——都会扫描普通 `key=value`/`key: value` 日志和带引号键名的文本标量，例如 `{"account":"alice","tail":"sentinel"}` 会变成 `{"account":"****","tail":"sentinel"}`。该功能按日志文本边界工作，不解析或验证完整 JSON；原日志配置下默认仍不启用任何规则。
 
-字段别名沿用不检查左边界的后缀匹配，启用 `account` 时 `not_account=alice` 也会被遮罩，而 `account_extra=alice` 保持不变。空引用值 `account=""` 会变成 `account="****"`；数字、布尔值和 `null` 按文本替换，输出不保证仍是合法 JSON。未闭合的带引号值会一直脱敏到消息末尾。字段扫描后，纯值、自定义和编程式正则仍会处理完整扫描结果，因此可匹配替换文本、普通日志文本以及扫描器未完整保护的复合值残余。
+字段别名沿用不检查左边界的后缀匹配，启用 `account` 时 `not_account=alice` 也会被遮罩，而 `account_extra=alice` 保持不变。空引用值 `account=""` 会变成 `account="****"`；未加引号的空字段值（例如 `password=\nnext=1` 或紧邻下一个敏感键 `password= token=secret`）会在换行或下一个敏感键边界处停止，不会吞掉后续键值；数字、布尔值和 `null` 按文本替换，输出不保证仍是合法 JSON。未闭合的带引号值会一直脱敏到消息末尾。字段扫描后，纯值、自定义和编程式正则仍会处理完整扫描结果，因此可匹配替换文本、普通日志文本以及扫描器未完整保护的复合值残余。
 
 对象和数组值不保证完整脱敏。例如 `{"account":["alice","bob"]}` 可能只遮住前半段并留下后续内容，也可能破坏原结构。业务代码必须在写日志前移除此类字段或预先脱敏，不能依赖转换器保护复合值。
 
@@ -466,7 +470,7 @@ mimir:
 
 选择容器或服务器预设并设置 `mimir.boot.log.format=json`，即可将各出口改为每事件一行 JSON。未配置时保持文本输出；日志级别、四类文件路由、滚动与异步策略沿用所选预设。服务器的 ERROR 业务事件在 `info.log`、`error.log` 中各出现一次。
 
-应用须显式声明编码器依赖，其版本由 Mimir BOM 管理为 8.1；Starter 将该依赖标记为 optional，默认文本消费者不会因此引入编码器及其 Jackson 依赖。
+应用须显式声明编码器依赖，其版本由 Mimir BOM 统一管理；Starter 将该依赖标记为 optional，默认文本消费者不会因此引入编码器及其 Jackson 依赖。
 
 ```xml
 <dependency>
@@ -579,7 +583,7 @@ SPI 仅依赖 JDK 类型，接口为 `Map<String, Object> provide(LogEventView e
 
 扩展在产生日志的线程上对每事件最多执行一次，ERROR 的两个出口复用同一快照；应保持轻量，不阻塞、不执行 I/O。全部扩展读取同一个不可变视图，看不到其他扩展结果。排序遵循 Spring 顺序（含 `Ordered`、类与 `@Bean` 方法上的 `@Order`），同序按 Bean 名升序。优先扩展覆盖事件同名字段，后续扩展不覆盖已成功补充的字段。
 
-扩展不能声明与顶层字段同名的键，访问日志的九个结构化字段也受保护。抛出异常、修改只读视图或返回非法值时，会记录错误并继续输出基础事件；扩展内部再次打日志时跳过扩展调用。仅主应用上下文的 Bean 生效：刷新完成后注册，开始关闭时清空；启动早期与关闭阶段不调用扩展。普通子上下文的扩展不注册，Spring Cloud legacy bootstrap 的主应用仍可注册。
+扩展在所有事件中均不能声明与 14 个顶层字段同名的键；在 `access.log` 事件中，访问日志的九个结构化字段同样受保护（全局无条件返回同名键的扩展会在访问日志事件上报 `protected_field`）。抛出异常、修改只读视图或返回非法值时，会记录错误并继续输出基础事件；扩展内部再次打日志时跳过扩展调用。仅主应用上下文的 Bean 生效：刷新完成后注册，开始关闭时清空；启动早期与关闭阶段不调用扩展。普通子上下文的扩展不注册，Spring Cloud legacy bootstrap 的主应用仍可注册。
 
 `processing.truncatedFields` 使用 JSON Pointer 标记截断路径。`processing.errors` 条目包含 `reason`、可选的 `field` 路径和扩展 Bean 名 `provider`，不含失败对象或异常消息。原因码为 `unsupported_type`、`invalid_value`、`circular_reference`、`protected_field`、`provider_error`、`field_error`；一个字段失败不会丢弃基础事件或改变级别。
 
@@ -643,7 +647,10 @@ SPI 仅依赖 JDK 类型，接口为 `Map<String, Object> provide(LogEventView e
 - `MdcUtil.setOperation(String)` - 设置操作名称
 - `MdcUtil.setIp(String)` - 设置IP地址
 - `MdcUtil.setTenantId(String)` - 设置租户ID
-- `MdcUtil.put(String, String)` - 自定义字段
+- `MdcUtil.put(String, String)` - 自定义字段：
+  - `value` 为 `null` 或空字符串 `""` 时静默跳过、不覆盖已有键。
+  - `value` 非空时，`key` 为 `null` 会由底层 `MDC.put` 抛出 `IllegalArgumentException`，`key` 为 `""` 仍会写入空键（`putAll` 会额外跳过 `null` 键）。
+  - 需要请求或任务级自动恢复时，推荐使用 `MdcScope`。
 - `MdcUtil.putAll(Map)` - 批量合并写入，不清除已有键；需要整体替换时使用 `MdcUtil.setContextMap(Map)`
 
 **使用示例**：
@@ -654,20 +661,20 @@ import com.yggdrasil.labs.log.util.MdcUtil;
 @Slf4j
 @RestController
 public class UserController {
-    
+
     @GetMapping("/api/user/{id}")
     public User getUser(@PathVariable String id) {
         // 若已接入 Micrometer Tracing，TraceId 和 SpanId 会注入 MDC
         log.info("查询用户: id={}", id);
-        
+
         User user = userService.getById(id);
-        
+
         // 业务代码中手动设置额外信息
-        MdcUtil.setUserId(user.getId());
+        MdcUtil.setUserId(String.valueOf(user.getId()));
         MdcUtil.setOperation("getUserById");
-        
+
         log.info("用户查询成功: id={}, name={}", id, user.getName());
-        
+
         return user;
     }
 }
@@ -709,7 +716,7 @@ ThreadPoolTaskExecutorCustomizer mdcAwareCustomizer(ObjectProvider<TaskDecorator
 - 虚拟线程模式（`spring.threads.virtual.enabled=true`）下不自动接入，启动日志输出一条 INFO。原生 `Thread`、调度任务、自定义 `AsyncConfigurer` 或具名 `@Async` 执行器不会自动传播。
 - 自动接入只作用于 `applicationTaskExecutor` 这一个 Bean；注入 Boot 的 Builder 自建线程池（包括显式设置 `taskDecorator`）不受影响，需要传播时请自行 `MdcTasks.compose`。选定一种接入方式后不要再对同一任务重复 `wrap`；同一包装任务重复执行会重用最初捕获的快照。
 - 只传播 MDC，不创建或恢复 tracing Span；MDC 的实际行为取决于所用日志后端的实现。
-- 同时引入 [Tracing Starter](../mimir-boot-starter-tracing/README.md) 并设置 `mimir.boot.tracing.enabled=true` 时，Boot 默认平台执行器由 `TracingTasks` 统一接管并组合追踪身份（同时开启 `mimir.boot.log.mdc.enabled=true` 时自动保留全 MDC 外层），原 `MdcTaskExecutionAutoConfiguration` 自动退让；自建线程池或定制器请使用注入的 `TracingTasks.wrap` / `TracingTasks.compose`。
+- 同时引入 [Tracing Starter](../mimir-boot-starter-tracing/README.md) 并设置 `mimir.boot.tracing.enabled=true` 时，Boot 默认平台执行器由 `TracingTasks` 统一接管并组合追踪身份（同时开启 `mimir.boot.log.mdc.enabled=true` 时自动保留全 MDC 外层），原 `MdcTaskExecutionAutoConfiguration` 自动退让；自建线程池或定制器请使用注入的 `TracingTasks.wrap` / `TracingTasks.compose`。`TracingTasks` Bean 仅在 `mimir.boot.tracing.enabled=true` 时注册，若应用需兼容关闭追踪的模式，请使用 `ObjectProvider<TracingTasks>` 可选注入并在其为 `null` 时回退 `MdcTasks`（示例见 [Tracing Starter 异步任务与导出边界](../mimir-boot-starter-tracing/README.md#异步任务与导出边界)）。
 - 新版 Tracing 与旧版 Log 混用时保留原有 MDC 开关读取行为；需要上述统一语义时请同步升级 Log。Tracing 未引入 Log 时忽略该 MDC 配置。
 
 **扩展方向**：
@@ -737,7 +744,7 @@ ThreadPoolTaskExecutorCustomizer mdcAwareCustomizer(ObjectProvider<TaskDecorator
    - SQL 日志：`sql.log`（仅在 MyBatis Starter 启用 JSON SQL 日志时写入）
 
 3. **环境差异**：
-   - 开发环境：应用日志为 DEBUG，访问日志与 SQL 日志为 INFO
+   - 开发环境（`dev`/`local`/`development`）：默认 `logback-spring.xml` 中 `root` 为 INFO，仅 `com.yggdrasil.labs` 为 DEBUG（业务包如需输出 DEBUG 须按包名显式配置），访问日志与 SQL 日志为 INFO；且默认 `FILE_INFO`（`info.log`）带有 `INFO` `ThresholdFilter`，DEBUG 日志仅输出到控制台而不写入 `info.log`（区别于不设 `INFO` 过滤的 `server.xml` 预设）
    - 测试环境：应用日志、访问日志与 SQL 日志均为 INFO
    - 生产环境：控制台 root 为 WARN；应用、访问与 SQL 文件日志为 INFO
 
@@ -747,27 +754,19 @@ ThreadPoolTaskExecutorCustomizer mdcAwareCustomizer(ObjectProvider<TaskDecorator
 - **按大小**：单个文件超过 100MB 自动滚动
 - **总容量**：
   - 通用日志：不超过 10GB
-  - 访问日志：不超过 10GB  
+  - 访问日志：不超过 10GB
+  - SQL 日志（`sql.log`）：不超过 10GB
   - 错误日志：不超过 5GB
 - **保留天数**：
   - 通用日志：30 天
   - 访问日志：30 天
+  - SQL 日志（`sql.log`）：30 天
   - 错误日志：60 天
 - **归档目录**：压缩包按月份目录组织（如 `logs/application/2026-11/info-2026-11-09-0.log.gz`），月目录不影响按天滚动；v2.4.0 之前实际按月滚动、保留期以月计，升级影响见[升级和兼容性](#升级和兼容性)
 
 ### 日志格式
 
-```
-2024-01-01 12:00:00.123 [http-nio-8080-exec-1] INFO  [a1b2c3d4e5f6] [c7d8e9f0] com.example.HelloController - Hello World
-├────────┬────────────────┬─────┬───────────┬──────────┬────────────────────────────────┐
-│  日期  │     线程名      │级别 │  TraceId  │  SpanId  │         日志内容               │
-```
-
-**说明**：
-
-- 本 Starter 从 MDC 读取 TraceId 和 SpanId；接入 Micrometer Tracing 后可自动注入
-- 在日志中通过 `[traceId]` 和 `[spanId]` 显示
-- 如果 MDC 中没有这两个值，字段显示为空
+默认文本格式包含时间、线程名、级别、`[traceId]`、`[spanId]`、Logger 名与消息体，详细字段说明见[日志格式说明](#日志格式说明)。接入 [Tracing Starter](../mimir-boot-starter-tracing/README.md) 或其他 Micrometer Tracing 桥接后会自动填充 MDC 中的 `traceId`/`spanId`；未设置时对应括号为空。
 
 ## 异常处理
 
@@ -787,36 +786,44 @@ ThreadPoolTaskExecutorCustomizer mdcAwareCustomizer(ObjectProvider<TaskDecorator
 
 1. **检查目录权限**：
 
-```bash
-# Linux/Mac
-ls -la ./logs/
-mkdir -p logs && chmod 755 logs
+   ```bash
+   # Linux/Mac
+   ls -la ./logs/
+   mkdir -p logs && chmod 755 logs
 
-# Windows
-# 确保有写入权限
-```
+   # Windows
+   # 确保有写入权限
+   ```
 
-1. **检查日志路径配置**：
+2. **检查日志路径配置**：
 
-```bash
-# 未设置时使用 ./logs/application；实际目录为 LOG_PATH/<spring.application.name>
-echo "${LOG_PATH:-logs}/${SPRING_APPLICATION_NAME:-application}"
-```
+   ```bash
+   # 未设置时使用 ./logs/application；实际目录为 LOG_PATH/<spring.application.name>
+   echo "${LOG_PATH:-logs}/${SPRING_APPLICATION_NAME:-application}"
+   ```
 
-1. **查看启动日志**：
+3. **查看启动日志**：
 
-```java
-// 在启动时添加日志检查
-@PostConstruct
-public void checkLog() {
-    LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
-    context.getLoggerList().forEach(logger -> {
-        logger.getAllAppenders().forEach((name, appender) -> {
-            System.out.println("Appender: " + name + ", " + appender);
-        });
-    });
-}
-```
+   ```java
+   import ch.qos.logback.classic.LoggerContext;
+   import ch.qos.logback.classic.spi.ILoggingEvent;
+   import ch.qos.logback.core.Appender;
+   import java.util.Iterator;
+   import org.slf4j.LoggerFactory;
+
+   // 在启动时添加日志检查
+   @PostConstruct
+   public void checkLog() {
+       LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+       context.getLoggerList().forEach(logger -> {
+           Iterator<Appender<ILoggingEvent>> it = logger.iteratorForAppenders();
+           while (it.hasNext()) {
+               Appender<ILoggingEvent> appender = it.next();
+               System.out.println("Appender: " + appender.getName() + ", " + appender);
+           }
+       });
+   }
+   ```
 
 ### 问题2：日志级别不生效
 
@@ -833,23 +840,24 @@ public void checkLog() {
 
 1. **检查环境配置**：
 
-```yaml
-# application-dev.yml
-logging:
-  level:
-    root: DEBUG  # 确保级别设置正确
-```
+   ```yaml
+   # application-dev.yml（默认 logback-spring.xml 中 root 为 INFO，业务包需按包名显式调低级别；
+   # 若需在 info.log 文件中保留 DEBUG，请切换 server.xml 预设或自定义无 INFO 过滤器的 appender）
+   logging:
+     level:
+       com.example: DEBUG
+   ```
 
-1. **检查使用正确的日志框架**：
+2. **检查使用正确的日志框架**：
 
-```java
-import org.slf4j.Logger;  // ✅ 正确
-import org.slf4j.LoggerFactory;  // ✅ 正确
+   ```java
+   import org.slf4j.Logger;  // ✅ 正确
+   import org.slf4j.LoggerFactory;  // ✅ 正确
 
-// 不要使用
-import java.util.logging.Logger;  // ❌ 错误
-import org.apache.log4j.Logger;  // ❌ 错误
-```
+   // 不要使用
+   import java.util.logging.Logger;  // ❌ 错误
+   import org.apache.log4j.Logger;  // ❌ 错误
+   ```
 
 ### 问题3：日志文件过大
 
@@ -861,26 +869,28 @@ import org.apache.log4j.Logger;  // ❌ 错误
 
 1. **调整日志级别**：
 
-```yaml
-logging:
-  level:
-    root: WARN  # 减少日志输出
-```
+   ```yaml
+   logging:
+     level:
+       root: WARN  # 减少日志输出
+   ```
 
-1. **减少日志文件大小**：
-在 `logback-spring.xml` 中修改：
+2. **调整滚动参数（优先使用服务器预设）**：
 
-```xml
-<!-- 从 100MB 改为 50MB -->
-<maxFileSize>50MB</maxFileSize>
-```
+   Starter 内置的 `logback-spring.xml` 封装在 JAR 内，不应原地修改。优先启用 `server.xml` 预设并通过配置属性调整单文件大小与保留天数：
 
-1. **减少保留天数**：
+   ```yaml
+   logging:
+     config: classpath:com/yggdrasil/labs/log/logback/server.xml
+   mimir:
+     boot:
+       log:
+         file:
+           max-size: 50MB
+           max-history: 7
+   ```
 
-```xml
-<!-- 从 30 天改为 7 天 -->
-<maxHistory>7</maxHistory>
-```
+   若使用自定义 Logback XML，可在复制到应用 `src/main/resources/` 并在 `logging.config` 指向的 XML 中修改 `<maxFileSize>` 与 `<maxHistory>`。
 
 ### 问题4：控制台日志过多
 
@@ -892,19 +902,17 @@ logging:
 
 1. **调整日志级别**：
 
-```yaml
-# application-dev.yml
-logging:
-  level:
-    root: INFO  # 从 DEBUG 改为 INFO
-```
+   ```yaml
+   # application-dev.yml（收紧具体包级别，或将 root 调为 WARN）
+   logging:
+     level:
+       com.yggdrasil.labs: INFO
+       com.example: INFO
+   ```
 
-1. **关闭控制台输出**（仅测试用）：
-
-```xml
-<!-- 在 logback-spring.xml 中注释掉 CONSOLE appender -->
-<!-- <appender-ref ref="CONSOLE"/> -->
-```
+2. **关闭控制台输出**：
+   - 服务器部署推荐直接选择 `server.xml` 预设（默认只写文件，不写标准输出）；
+   - 或在应用自定义的 Logback XML 中移除 `<appender-ref ref="CONSOLE"/>`。
 
 ## 冲突处理
 
@@ -918,29 +926,29 @@ logging:
 
 1. **移除 Log4j2 依赖**（推荐）：
 
-```xml
-<!-- 移除这些依赖 -->
-<dependency>
-    <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-web</artifactId>
-    <exclusions>
-        <exclusion>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-log4j2</artifactId>
-        </exclusion>
-    </exclusions>
-</dependency>
-```
+   ```xml
+   <!-- 移除这些依赖 -->
+   <dependency>
+       <groupId>org.springframework.boot</groupId>
+       <artifactId>spring-boot-starter-web</artifactId>
+       <exclusions>
+           <exclusion>
+               <groupId>org.springframework.boot</groupId>
+               <artifactId>spring-boot-starter-log4j2</artifactId>
+           </exclusion>
+       </exclusions>
+   </dependency>
+   ```
 
-1. **或者**，将 Log4j2 迁移到 Logback：
+2. **如果业务或三方库仍直接调用 Log4j 2 API（`org.apache.logging.log4j.LogManager`）**：在完成上述排除（同时确保不存在 `log4j-slf4j2-impl` / `log4j-slf4j-impl` 绑定）后，再引入 `log4j-to-slf4j` 将 Log4j 2 API 转发到 SLF4J/Logback（Starter 已自带的 `log4j-over-slf4j` 仅用于 Log4j 1.x，不能解决 Log4j 2 绑定冲突）：
 
-```xml
-<!-- 添加桥接器 -->
-<dependency>
-    <groupId>org.slf4j</groupId>
-    <artifactId>log4j-over-slf4j</artifactId>
-</dependency>
-```
+   ```xml
+   <!-- 先排除 spring-boot-starter-log4j2 / log4j-slf4j2-impl，再按需桥接 Log4j 2 API -->
+   <dependency>
+       <groupId>org.apache.logging.log4j</groupId>
+       <artifactId>log4j-to-slf4j</artifactId>
+   </dependency>
+   ```
 
 ### 场景2：Apache Commons Logging 冲突
 
@@ -951,10 +959,10 @@ logging:
 **解决方案**：
 
 ```xml
-<!-- 在项目 pom.xml 中添加排除 -->
+<!-- 在引入旧版三方库的依赖中排除 commons-logging（Spring 6 的 spring-core 已使用 spring-jcl，不再传递 commons-logging） -->
 <dependency>
-    <groupId>org.springframework</groupId>
-    <artifactId>spring-core</artifactId>
+    <groupId>commons-beanutils</groupId>
+    <artifactId>commons-beanutils</artifactId>
     <exclusions>
         <exclusion>
             <groupId>commons-logging</groupId>
@@ -976,18 +984,18 @@ logging:
 
 1. **删除用户的自定义配置**（推荐）：
 
-```bash
-rm src/main/resources/logback.xml
-rm src/main/resources/logback-spring.xml
-```
+   ```bash
+   rm src/main/resources/logback.xml
+   rm src/main/resources/logback-spring.xml
+   ```
 
-1. **或者**，修改 Spring 配置的优先级：
+2. **或者**，修改 Spring 配置的优先级：
 
-```yaml
-# application.yml
-logging:
-  config: classpath:logback-spring.xml  # 明确指定使用我们的配置
-```
+   ```yaml
+   # application.yml
+   logging:
+     config: classpath:logback-spring.xml  # 明确指定使用我们的配置
+   ```
 
 ### 场景4：第三方库使用了其他日志框架
 
@@ -1013,29 +1021,7 @@ mvn dependency:tree | grep log
 
 ### 1. 日志命名
 
-#### 方式1：使用 Lombok（最推荐）✨
-
-```java
-import lombok.extern.slf4j.Slf4j;
-
-@Slf4j  // ✅ 最简单
-public class YourClass {
-    // log 对象自动生成
-    public void method() {
-        log.info("Hello");
-    }
-}
-```
-
-#### 方式2：传统方式
-
-```java
-// ✅ 推荐
-private static final Logger log = LoggerFactory.getLogger(YourClass.class);
-
-// ❌ 不推荐
-private static final Logger LOGGER = LoggerFactory.getLogger(YourClass.class);
-```
+- 优先使用 Lombok `@Slf4j`（完整示例见[快速开始](#快速开始)）；手动声明时统一使用小写 `private static final Logger log = LoggerFactory.getLogger(YourClass.class);`，避免使用大写 `LOGGER`。
 
 ### 2. 日志级别使用
 
@@ -1058,44 +1044,15 @@ log.error("用户登录失败：username={}", username, e);
 
 ### 3. 敏感信息处理
 
-#### 推荐：启用脱敏功能
-
-**配置启用脱敏**：
-
-```yaml
-mimir:
-  boot:
-    log:
-      mask:
-        enabledPatterns:     # 启用的脱敏规则
-          - password
-          - token
-          - phone_number
-```
-
-**使用效果**：
+- 生产与共享环境优先启用[日志预设](#日志预设v240)（缺省开启 `password`、`token`、`secret`、`api_key` 四组脱敏），或按需配置 `mimir.boot.log.mask.enabled-patterns`（完整配置与规则表见[敏感信息脱敏](#敏感信息脱敏)）。
+- 原日志配置默认不启用任何预置规则，且对象/数组字段值不保证完整保护；记录日志前应避免直接输出明文敏感字段，复合结构须先移除或预先脱敏：
 
 ```java
-log.info("用户登录：password=123456");
-// 自动输出：用户登录：password=****
-
-log.info("手机号：13812345678");
-// 自动输出：手机号：****
-
-log.info("token=abc123xyz");
-// 自动输出：token=****
-```
-
-默认没有规则启用，脱敏只覆盖启用规则且符合文本边界的值。对象和数组字段值不保证完整保护；记录此类日志前应移除或预先脱敏敏感字段。
-
-#### 手动避免
-
-```java
-// ❌ 不要这样做
+// ❌ 不要直接输出敏感明文
 log.info("用户密码：{}", password);
 log.info("银行账号：{}", bankAccount);
 
-// ✅ 应该这样做
+// ✅ 仅记录必要标识
 log.info("用户登录成功：userId={}", userId);
 ```
 
@@ -1108,8 +1065,10 @@ log.debug("User: " + user);
 // ✅ 推荐：使用占位符
 log.debug("User: {}", user);
 
-// ✅ 需要复杂计算时使用 lambda
-log.debug("Complex: {}", () -> expensiveOperation());
+// ✅ 需要复杂计算时使用 SLF4J 2 Fluent API 延迟求值
+log.atDebug()
+        .addArgument(() -> expensiveOperation())
+        .log("Complex: {}");
 ```
 
 ## 升级和兼容性
@@ -1124,7 +1083,7 @@ log.debug("Complex: {}", () -> expensiveOperation());
 
 ```xml
 <encoder class="net.logstash.logback.encoder.LogstashEncoder">
-    <excludeKeyName>mimir.log.fields</excludeKeyName>
+    <excludeKeyValueKeyName>mimir.log.fields</excludeKeyValueKeyName>
 </encoder>
 ```
 
@@ -1154,6 +1113,8 @@ log.debug("Complex: {}", () -> expensiveOperation());
 - [Mimir Boot 项目主页](../../README.md) - 项目总体说明
 - [Mimir Boot Common](../../mimir-boot-common/README.md) - 公共组件说明
 - [Mimir Boot Parent](../../mimir-boot-parent/README.md) - 父 POM 说明
+- [Mimir Boot Starter Tracing](../mimir-boot-starter-tracing/README.md) - 可选链路追踪启动器（标准 W3C MDC 与异步任务传播）
+- [Mimir Boot Starter MyBatis](../mimir-boot-starter-mybatis/README.md) - 持久层启动器（`SQL.JSON` / `SQL.SLOW` 日志生产者）
 
 ## 许可证
 

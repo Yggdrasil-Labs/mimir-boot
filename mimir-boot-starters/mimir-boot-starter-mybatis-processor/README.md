@@ -20,10 +20,11 @@
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-starter-mybatis-processor</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
     <scope>provided</scope>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 **重要**：必须使用 `provided` 作用域，因为这是编译期工具，不需要打包到运行时。
 
@@ -33,7 +34,6 @@
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-starter-mybatis</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
 
@@ -85,6 +85,7 @@ public class User {
     private Long id;
     private String username;
     private String email;
+    private String status;
     
     // getters and setters...
 }
@@ -249,8 +250,8 @@ public class User {
 
 ### 编译期处理流程
 
-1. **编译时扫描**：注解处理器扫描所有标注了 `@AutoMybatis` 的类
-2. **代码生成**：使用 JavaPoet 生成对应的 Mapper、Service、ServiceImpl
+1. **编译时扫描与校验**：注解处理器扫描所有标注了 `@AutoMybatis` 的元素，要求目标为非泛型、非 `abstract`、非 `private` 的具体类（接口、枚举、泛型类、抽象类或私有内部类会在编译期直接报错并定位到目标元素）
+2. **代码生成**：使用 JavaPoet 生成对应的 Mapper、Service、ServiceImpl，并绑定 originating element 以支持增量编译（同时提供 Gradle `isolating` 增量注解处理器描述符）
 3. **写入文件**：将生成的代码写入 `target/generated-sources/annotations` 目录
 4. **参与编译**：生成的代码会参与后续的编译过程
 
@@ -311,56 +312,31 @@ public interface UserMapper extends BaseMapper<UserDO> {
 
 ### 1. 目录结构建议
 
-推荐的项目结构：
+推荐的项目源码与编译产物结构（默认配置下，生成包为 `实体类包名 + 相对子包`，生成文件位于 `target/generated-sources/annotations`）：
 
-```
+```text
 src/main/java/com/example/
-├── entity/          # 实体类（标注 @AutoMybatis）
-│   ├── User.java
-│   └── Order.java
-├── mapper/          # Mapper 接口（自动生成）
+└── entity/                      # 实体类（手写，标注 @AutoMybatis）
+    ├── User.java
+    └── Order.java
+
+target/generated-sources/annotations/com/example/entity/
+├── mapper/                      # Mapper 接口（自动生成）
 │   ├── UserMapper.java
 │   └── OrderMapper.java
-├── service/         # Service 接口（自动生成）
+├── service/                     # Service 接口（自动生成）
 │   ├── UserService.java
 │   └── OrderService.java
-└── service/impl/    # ServiceImpl 实现（自动生成）
+└── service/impl/                # ServiceImpl 实现（自动生成）
     ├── UserServiceImpl.java
     └── OrderServiceImpl.java
 ```
 
+> **提示**：生成文件统一输出至 `target/generated-sources/annotations` 下的 `实体类包名 + mapperPackage/servicePackage/serviceImplPackage` 子包，不会写入 `src/main/java`。若希望生成到 `com.example.mapper` 等与 `entity` 平级的包，请将实体置于 `com.example` 包或通过手写扩展类组织业务分层。
+
 ### 2. 实体类设计
 
-```java
-import com.baomidou.mybatisplus.annotation.*;
-import com.yggdrasil.labs.mybatis.annotation.AutoMybatis;
-
-@AutoMybatis
-@TableName("sys_user")
-public class User {
-    @TableId(type = IdType.AUTO)
-    private Long id;
-    
-    private String username;
-    private String email;
-    
-    // 审计字段
-    private String createdBy;
-    private LocalDateTime createdTime;
-    private String updatedBy;
-    private LocalDateTime updatedTime;
-    
-    // 逻辑删除
-    @TableLogic
-    private Integer deleted;
-    
-    // 乐观锁
-    @Version
-    private Integer version;
-    
-    // getters and setters...
-}
-```
+在实体类上标注 `@AutoMybatis` 与 `@TableName`（基础示例见[使用示例](#使用示例)），并按需声明与 `AuditMetaObjectHandler` 对齐的审计字段（`createBy`、`createTime`、`updateBy`、`updateTime`）、`@TableLogic` 逻辑删除字段与 `@Version` 乐观锁字段（详见[MyBatis Starter 审计字段自动填充](../mimir-boot-starter-mybatis/README.md#2-审计字段自动填充)）。
 
 ### 3. 扩展生成的 Service
 
@@ -410,8 +386,8 @@ public interface UserMapperCustom {
 对应的 XML：
 
 ```xml
-<!-- src/main/resources/mapper/UserMapper.xml -->
-<mapper namespace="com.example.mapper.UserMapperCustom">
+<!-- src/main/resources/mapper/UserMapperCustom.xml（namespace 需与自定义 Mapper 全限定名一致） -->
+<mapper namespace="com.example.entity.mapper.UserMapperCustom">
     <select id="findUsersByCondition" resultType="com.example.entity.User">
         SELECT * FROM sys_user
         <where>
@@ -441,40 +417,39 @@ public interface UserMapperCustom {
 
 1. **检查依赖配置**：
 
-```xml
-<dependency>
-    <groupId>io.github.yggdrasil-labs</groupId>
-    <artifactId>mimir-boot-starter-mybatis-processor</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
-    <scope>provided</scope>  <!-- 必须使用 provided -->
-</dependency>
-```
+   ```xml
+   <dependency>
+       <groupId>io.github.yggdrasil-labs</groupId>
+       <artifactId>mimir-boot-starter-mybatis-processor</artifactId>
+       <scope>provided</scope>  <!-- 必须使用 provided；未继承 Parent/BOM 时另补 <version> -->
+   </dependency>
+   ```
 
-1. **检查 Maven 编译插件配置**：
+2. **检查 Maven 编译插件配置**：
 
-```xml
-<plugin>
-    <groupId>org.apache.maven.plugins</groupId>
-    <artifactId>maven-compiler-plugin</artifactId>
-    <configuration>
-        <source>17</source>
-        <target>17</target>
-        <!-- 不要设置 proc:none，这会禁用注解处理 -->
-    </configuration>
-</plugin>
-```
+   ```xml
+   <!-- 未继承 mimir-boot-parent 时的示例；继承 Parent 时统一通过 <java.version> 控制目标版本，只需确认未设置 <proc>none</proc> -->
+   <plugin>
+       <groupId>org.apache.maven.plugins</groupId>
+       <artifactId>maven-compiler-plugin</artifactId>
+       <configuration>
+           <release>17</release>
+           <!-- 不要设置 proc:none，这会禁用注解处理 -->
+       </configuration>
+   </plugin>
+   ```
 
-未继承 Parent 且使用 JDK 23 及以上编译时，还需设置 `<maven.compiler.proc>full</maven.compiler.proc>` 或在 `compilerArgs` 中传 `-proc:full`，推荐写法见[编译器版本与注解处理开关](#编译器版本与注解处理开关)。
+   未继承 Parent 且使用 JDK 23 及以上编译时，还需设置 `<maven.compiler.proc>full</maven.compiler.proc>` 或在 `compilerArgs` 中传 `-proc:full`，推荐写法见[编译器版本与注解处理开关](#编译器版本与注解处理开关)。
 
-1. **IDE 配置（IntelliJ IDEA）**：
+3. **IDE 配置（IntelliJ IDEA）**：
    - Settings → Build, Execution, Deployment → Compiler → Annotation Processors
    - 勾选 "Enable annotation processing"
 
-2. **手动触发编译**：
+4. **手动触发编译**：
 
-```bash
-mvn clean compile
-```
+   ```bash
+   mvn clean compile
+   ```
 
 ### 问题2：生成的代码位置不正确
 
@@ -495,26 +470,7 @@ mvn clean compile
 **解决方案**：
 
 1. **不要直接修改生成的类**
-2. **创建扩展类**（推荐）：
-
-```java
-// 不要修改生成的 UserServiceImpl
-// 而是创建扩展类
-
-import org.springframework.context.annotation.Primary;
-import org.springframework.stereotype.Service;
-
-@Service
-@Primary
-public class UserServiceExt extends UserServiceImpl {
-    // 添加自定义方法
-    public User findByUsername(String username) {
-        return lambdaQuery()
-            .eq(User::getUsername, username)
-            .one();
-    }
-}
-```
+2. **创建标注 `@Service` 与 `@Primary` 的扩展子类**（完整示例见[3. 扩展生成的 Service](#3-扩展生成的-service)）
 
 ### 问题4：多个实体类生成冲突
 

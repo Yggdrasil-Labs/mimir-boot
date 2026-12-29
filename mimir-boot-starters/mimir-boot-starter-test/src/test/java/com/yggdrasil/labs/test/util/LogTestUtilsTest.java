@@ -482,4 +482,30 @@ class LogTestUtilsTest {
         Iterator<Appender<ILoggingEvent>> iterator = target.iteratorForAppenders();
         assertFalse(iterator.hasNext(), "清理完成后不应残留任何 appender");
     }
+
+    @Test
+    void cleanupLoggerSingleArgAndNullNameAndCleanupAllRestoreState() {
+        Logger singleTarget = prepareLogger("test.cleanup.single", Level.WARN, true);
+        Logger nullNameTarget = prepareLogger("test.cleanup.nullname", Level.ERROR, true);
+        Logger leakTarget = prepareLogger("test.cleanup.all", Level.INFO, true);
+        try {
+            ListAppender<ILoggingEvent> singleAppender =
+                    LogTestUtils.setupLogger("test.cleanup.single");
+            LogTestUtils.cleanupLogger(singleAppender);
+            assertLoggerRestored(singleTarget, Level.WARN, true);
+
+            ListAppender<ILoggingEvent> nullNameAppender =
+                    LogTestUtils.setupLogger("test.cleanup.nullname");
+            LogTestUtils.cleanupLogger((String) null, nullNameAppender);
+            assertLoggerRestored(nullNameTarget, Level.ERROR, true);
+
+            LogTestUtils.setupLogger("test.cleanup.all");
+            TestUtils.cleanupTestEnvironment();
+            assertLoggerRestored(leakTarget, Level.INFO, true);
+        } finally {
+            resetLogger(singleTarget, null, true);
+            resetLogger(nullNameTarget, null, true);
+            resetLogger(leakTarget, null, true);
+        }
+    }
 }

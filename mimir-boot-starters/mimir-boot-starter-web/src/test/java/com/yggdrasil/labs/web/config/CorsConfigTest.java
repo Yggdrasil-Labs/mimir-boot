@@ -66,6 +66,42 @@ class CorsConfigTest {
     }
 
     @Test
+    void shouldRejectBlankAllowedOriginAndNormalizeMethodsWithRootLocale() throws Exception {
+        runner.withPropertyValues(
+                        "mimir.boot.web.cors.enabled=true",
+                        "mimir.boot.web.cors.allowed-origins[0]=   ")
+                .run(
+                        context -> {
+                            org.assertj.core.api.Assertions.assertThat(context).hasFailed();
+                            org.assertj.core.api.Assertions.assertThat(context.getStartupFailure())
+                                    .hasRootCauseInstanceOf(IllegalStateException.class);
+                        });
+
+        java.util.Locale previousLocale = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+            WebProperties properties = new WebProperties();
+            properties.getCors().setAllowedOrigins(List.of(" https://app.example.com "));
+            properties.getCors().setAllowedMethods(List.of("get", "options", "link"));
+            MockMvc mockMvc =
+                    MockMvcBuilders.standaloneSetup(new CorsTestController())
+                            .addFilters(new CorsConfig(properties).corsFilter())
+                            .build();
+            mockMvc.perform(
+                            options("/cors-test")
+                                    .header(HttpHeaders.ORIGIN, "https://app.example.com")
+                                    .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "LINK"))
+                    .andExpect(status().isOk())
+                    .andExpect(
+                            header().string(
+                                            HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN,
+                                            "https://app.example.com"));
+        } finally {
+            java.util.Locale.setDefault(previousLocale);
+        }
+    }
+
+    @Test
     void shouldAllowPreflightAndCredentialedRequestForExplicitOrigin() throws Exception {
         WebProperties properties = new WebProperties();
         properties.getCors().setAllowedOrigins(List.of("https://app.example.com"));

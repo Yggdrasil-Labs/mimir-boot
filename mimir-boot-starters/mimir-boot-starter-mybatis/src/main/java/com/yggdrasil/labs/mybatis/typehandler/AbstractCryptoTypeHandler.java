@@ -15,9 +15,10 @@ import com.yggdrasil.labs.mybatis.crypto.CryptoKeyProvider;
 import com.yggdrasil.labs.mybatis.crypto.CryptoUtils;
 
 /**
- * 通用加解密 TypeHandler 基类。
+ * 通用字段加解密 TypeHandler 基类。
  *
- * <p>注意：示例实现基于对称密钥加解密，仅用于通用场景演示，实际生产应 依据安全规范选择更安全的算法/模式并做好密钥管理。
+ * <p>使用带随机 IV 的 {@code AES/GCM/NoPadding}（支持兼容 v1 密文与绑定应用级 context AAD 的 v2 密文）；启用时须通过配置或 {@link
+ * CryptoKeyProvider} 提供稳定的 128/192/256 位 Base64 AES 密钥并妥善管理密钥轮换。
  */
 public abstract class AbstractCryptoTypeHandler<T> extends BaseTypeHandler<T> {
 
@@ -81,14 +82,25 @@ public abstract class AbstractCryptoTypeHandler<T> extends BaseTypeHandler<T> {
         if (encrypted == null || encrypted.isEmpty()) {
             return null;
         }
+        String decrypted;
         try {
-            String decrypted =
+            decrypted =
                     encrypted.startsWith("v2:")
                             ? CryptoUtils.decrypt(encrypted, keyProvider.getKey(), cryptoContext)
                             : CryptoUtils.decrypt(encrypted, keyProvider.getKey());
-            return fromString(decrypted);
         } catch (Exception e) {
             throw new SystemException(ErrorCode.SYSTEM_ERROR, e);
+        }
+        return parseDecryptedValue(decrypted);
+    }
+
+    // 数值等类型转换异常会携带解密后的敏感明文，不能保留原始 cause。
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private T parseDecryptedValue(String decrypted) {
+        try {
+            return fromString(decrypted);
+        } catch (RuntimeException e) {
+            throw new SystemException(ErrorCode.SYSTEM_ERROR.getCode(), "加密字段值类型转换失败");
         }
     }
 }

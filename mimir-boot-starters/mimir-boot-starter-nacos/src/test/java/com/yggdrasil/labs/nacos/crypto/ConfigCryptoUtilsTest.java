@@ -249,6 +249,16 @@ class ConfigCryptoUtilsTest extends BaseUnitTest {
                 });
     }
 
+    @Test
+    void validateKeyWithMalformedBase64StripsDecoderCause() {
+        IllegalArgumentException thrown =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> ConfigCryptoUtils.validateKey("!!!bad-key!!!"));
+        assertEquals("非法的 Base64 AES 密钥", thrown.getMessage());
+        assertNull(thrown.getCause());
+    }
+
     private long countLegacyMigrationWarnings(ListAppender<ILoggingEvent> appender) {
         return appender.list.stream()
                 .filter(event -> event.getLevel() == Level.WARN)

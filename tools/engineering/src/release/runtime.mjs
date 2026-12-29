@@ -366,7 +366,7 @@ export async function runMavenStage(stage, args, {
         const attemptArgs = attempt === 1 ? commandArgs : [...retryArgs, ...commandArgs];
         const result = await runCommand(command, attemptArgs, {
             cwd,
-            env,
+            env: { ...env, MAVEN_SKIP_RC: '1', MAVEN_ARGS: '' },
             logPath,
             label: `${stage}（第 ${attempt}/${maxAttempts} 次）`,
             timeoutMs,
