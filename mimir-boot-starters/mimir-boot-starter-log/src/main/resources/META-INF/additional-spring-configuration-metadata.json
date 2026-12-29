@@ -1,0 +1,12 @@
+{
+  "properties": [
+    {
+      "name": "mimir.boot.log.format",
+      "defaultValue": "text"
+    },
+    {
+      "name": "mimir.boot.log.mask.replacement",
+      "defaultValue": "****"
+    }
+  ]
+}

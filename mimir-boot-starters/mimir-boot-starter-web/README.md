@@ -22,9 +22,10 @@ Mimir Boot Starter Web 提供了开箱即用的 Web 层增强功能：
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-starter-web</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 **注意**：此模块已依赖 `mimir-boot-starter-exception` 和 `mimir-boot-common`，会自动引入异常处理和统一响应格式。
 
@@ -52,12 +53,14 @@ public class UserController {
 ```json
 {
   "code": "00000",
-  "message": "成功",
+  "message": "操作成功",
   "data": {
     "id": 123,
     "username": "test"
   },
-  "traceId": "a1b2c3d4e5f6"  // 自动填充
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": true
 }
 ```
 
@@ -91,7 +94,11 @@ mimir:
 - `allowCredentials: false` - 默认不允许携带凭证
 - `maxAge: 3600s` - 预检请求有效期 1 小时
 
-启用 CORS 时必须配置具体 Origin 白名单。若 `allowCredentials: true`，不能使用 `"*"` Origin；应用会在启动时拒绝该不安全组合。
+启用 CORS 时的校验与注册行为：
+
+- **`allowedOrigins`**：启动期非空且禁止包含 `null`/空白项的校验仅针对此项。底层调用精确匹配的 `setAllowedOrigins`，不支持 `https://*.example.com` 这类子域通配模式。仅当 `allowCredentials: true` 时在启动期拒绝包含 `"*"`；`allowCredentials: false` 时语法上允许显式配置 `["*"]`，但生产环境仍强烈建议配置具体域名白名单。
+- **`allowedMethods`**：自动忽略 `null`/空白项，并将其余项去除首尾空白后转为大写；列表为空或全空白时不注册允许方法。
+- **`allowedHeaders`**：列表为空时不注册允许请求头；包含 `"*"` 时按通配请求头注册。
 
 **升级迁移**：旧版本依赖默认 CORS 的应用，需要显式设置 `enabled: true` 和具体 `allowedOrigins`。若浏览器请求依赖 Cookie、会话或客户端证书，再显式设置 `allowCredentials: true`；`"*"` 与凭证组合不再受支持。
 
@@ -162,7 +169,7 @@ mimir:
         ignoreUnknownProperties: true  # 忽略 JSON 中未知的属性
 ```
 
-- **严格日期解析**：默认 `LocalDate`、`LocalDateTime`、`LocalTime` 的 JSON 反序列化复用与 MVC 参数同源的严格格式器（`DateTimeFormatterFactory`），拒绝不存在的日期（如 `2025-02-29`、`2026-04-31`）；字段 `@JsonFormat` 与业务自定义器优先。
+- **严格日期解析与格式校验**：默认 `LocalDate`、`LocalDateTime`、`LocalTime` 的 JSON 反序列化复用与 MVC 参数同源的严格格式器（`DateTimeFormatterFactory`），拒绝不存在的日期（如 `2025-02-29`、`2026-04-31`）；字段 `@JsonFormat` 与业务自定义器优先。`dateTimeFormat`、`dateFormat`、`timeFormat` 为空白或非法 `DateTimeFormatter` 模式串时同样在启动期快速失败并指出对应配置键。
 - **未知属性策略与优先级**：`ignoreUnknownProperties` 默认值为 `true`；未显式配置时不覆盖 `spring.jackson.deserialization.fail-on-unknown-properties`，显式设为 `false` 时开启 `FAIL_ON_UNKNOWN_PROPERTIES` 拒绝未知属性，类级 `@JsonIgnoreProperties(ignoreUnknown = true)` 及无序业务 `Jackson2ObjectMapperBuilderCustomizer` 仍优先。
 - **时区校验**：`timeZone` 接受 IANA 时区、JDK 别名、`GMT+8:30` 等旧格式和精确到分钟的固定偏移（如 `+08:00`、`UTC+08:00`、`UT-04:00`）。空值、非法拼写或含非零秒数的偏移会在启动期失败并提示 `mimir.boot.web.serialization.time-zone`。
 
@@ -278,7 +285,8 @@ mimir:
 - 将本次 requestId 回传到响应头 `X-Request-Id`；响应中已有该头（如前置 Filter 已写入）时保留原值（v2.4.0）
 - 只有经过 Trace 拦截器的请求才带这两个响应头。拦截器排除的路径（`/error`、`/actuator/**`、Swagger 等）、被前置 Filter 或更早拦截器拒绝的请求，以及在 multipart 解析、处理器匹配阶段失败的请求（如请求方法、媒体类型不匹配的 405/415/406）不会带；判断依据是失败阶段，而不是状态码
 - 仅在请求范围内修改 traceId/requestId，完成后恢复进入前状态
-- 仅接受最长 64 位、以字母或数字开头的 ASCII `[A-Za-z0-9._-]`；无效请求头会生成新的 traceId
+- `X-Trace-Id` 与 `X-Request-Id` 均仅接受最长 64 位、以字母或数字开头的 ASCII `[A-Za-z0-9._-]`（正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`）；无效请求头会回退或生成新的合法标识
+- 未开启标准调用链的兼容模式下，`ResponseBodyEnhancer` 在 MDC 缺少 `traceId` 时会按历史兼容语义回退读取 MDC 中的 `requestId`；开启 `mimir.boot.tracing.enabled=true` 后不再将 `requestId` 冒充为 `traceId`
 
 **使用方式**：
 
@@ -386,9 +394,11 @@ public class UserController {
 ```json
 {
   "code": "00000",
-  "message": "成功",
-  "data": {...},
-  "traceId": "a1b2c3d4e5f6"  // 自动填充
+  "message": "操作成功",
+  "data": {},
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": true
 }
 ```
 
@@ -403,103 +413,15 @@ return response;  // 不会覆盖已有的 traceId
 
 ### 4. CORS 跨域配置
 
-**功能**：
-
-- 统一配置跨域资源共享策略
-- 支持通过配置文件自定义跨域规则
-- 默认关闭，需显式配置 Origin 白名单后启用
-
-**默认配置**：
-
-```yaml
-mimir:
-  boot:
-    web:
-      cors:
-        enabled: false
-```
-
-启用后必须提供至少一个具体 Origin；`allowCredentials: true` 时禁止使用 `"*"` Origin。
-
-**生产环境配置示例**：
-
-```yaml
-mimir:
-  boot:
-    web:
-      cors:
-        enabled: true
-        allowedOrigins:
-          - "https://www.example.com"
-          - "https://admin.example.com"
-        allowedMethods:
-          - GET
-          - POST
-          - PUT
-          - DELETE
-        allowedHeaders:
-          - Content-Type
-          - Authorization
-          - X-Requested-With
-        allowCredentials: true
-        maxAge: PT1H
-        exposedHeaders:
-          - X-Trace-Id
-          - X-Request-Id  # 浏览器跨域读取响应头需显式暴露
-```
+- 统一配置 Spring MVC 跨域策略，默认关闭（`mimir.boot.web.cors.enabled=false`）。
+- 启用时必须显式配置精确的 `allowedOrigins` 白名单；浏览器跨域读取 `X-Trace-Id` / `X-Request-Id` 时须通过 `exposedHeaders` 显式暴露。
+- 完整参数默认值、启动期校验规则与生产配置示例见[CORS 跨域配置](#cors-跨域配置)。
 
 ### 5. Jackson 序列化配置
 
-**功能**：
-
-- 统一日期时间格式
-- 配置空值处理策略
-- 配置序列化特性
-
-**日期时间格式**：
-
-```java
-// 默认格式：yyyy-MM-dd HH:mm:ss
-LocalDateTime dateTime = LocalDateTime.now();
-// 序列化结果：2024-01-01 12:00:00
-```
-
-**空值处理**：
-
-```yaml
-mimir:
-  boot:
-    web:
-      serialization:
-        writeNulls: false  # false 表示不输出 null 值
-```
-
-**示例**：
-
-```java
-public class UserVO {
-    private String name = "test";
-    private String email = null;  // null 值
-}
-```
-
-**序列化结果**（`writeNulls: false`）：
-
-```json
-{
-  "name": "test"
-  // email 字段不输出
-}
-```
-
-**序列化结果**（`writeNulls: true`）：
-
-```json
-{
-  "name": "test",
-  "email": null
-}
-```
+- 统一日期时间格式（默认 `yyyy-MM-dd HH:mm:ss` / `yyyy-MM-dd` / `HH:mm:ss`、`Asia/Shanghai`）与严格反序列化校验。
+- 控制空值输出（`writeNulls` 默认 `false`，不输出值为 `null` 的字段）、未知属性处理、大整数安全字符串化与 `R.fail` 兼容迁移。
+- 完整配置项、时区校验规则与示例见[Jackson 序列化配置](#jackson-序列化配置)与[日期参数与 JSON 迁移](#日期参数与-json-迁移)。
 
 ## 拦截器执行顺序
 
@@ -527,117 +449,39 @@ WebInterceptor（afterCompletion）
 
 ## 与 Micrometer Tracing 集成
 
-### 共存方式
+### 标准调用链集成（推荐）
 
-如果项目中引入了 Micrometer Tracing：
+推荐引入 [`mimir-boot-starter-tracing`](../mimir-boot-starter-tracing/README.md) 并显式开启 `mimir.boot.tracing.enabled=true`，由框架统一以 W3C Trace Context 接管 MVC 入口观察、`X-Trace-Id` 响应头、MDC 与 `R.traceId`（详见上文[1. Trace 拦截器](#1-trace-拦截器)）。
 
-```xml
-<dependency>
-    <groupId>io.micrometer</groupId>
-    <artifactId>micrometer-tracing-bridge-brave</artifactId>
-</dependency>
-```
+### 第三方 Micrometer Tracing 共存与手动定制
 
-Starter Web 保留内置 Trace 拦截器；Micrometer Tracing 可共存。需要完全替换时，声明自定义 `TraceInterceptor` Bean。
-
-### 手动集成
-
-如果需要手动控制 Trace 逻辑，可以：
+未开启 Mimir 标准追踪（`mimir.boot.tracing.enabled=false`）且项目自行引入第三方 Micrometer Tracing 桥接（如 `micrometer-tracing-bridge-otel` 或 `micrometer-tracing-bridge-brave`）时，Starter Web 保留内置 `TraceInterceptor` 并在请求范围内与 MDC 共存。如需手动接管或关闭默认行为，可按需调整：
 
 1. **禁用响应增强的自动填充 traceId**：
 
-```yaml
-mimir:
-  boot:
-    web:
-      response:
-        autoFillTraceId: false
-```
+   ```yaml
+   mimir:
+     boot:
+       web:
+         response:
+           autoFillTraceId: false
+   ```
 
-1. **自定义 TraceInterceptor**：
+2. **声明自定义 `TraceInterceptor` Bean**：
 
-```java
-@Bean
-public TraceInterceptor customTraceInterceptor() {
-    return new CustomTraceInterceptor();
-}
-```
+   ```java
+   @Bean
+   public TraceInterceptor customTraceInterceptor() {
+       return new CustomTraceInterceptor();
+   }
+   ```
 
 ## 最佳实践
 
-### 1. TraceId 使用
-
-```java
-// ✅ 使用统一的 traceId（自动生成或从请求头获取）
-@GetMapping("/api/user/{id}")
-public R<UserVO> getUser(@PathVariable Long id) {
-    // traceId 已自动设置到 MDC，可在日志中使用
-    log.info("查询用户：id={}", id);
-    return R.success(UserVO.from(user));
-}
-
-// ✅ 在日志中自动包含 traceId（通过 MDC）
-log.info("用户查询成功：id={}", id);
-// 输出：2024-01-01 10:00:00.123 [http-nio-8080-exec-1] INFO  [a1b2c3d4e5f6] - 用户查询成功：id=123
-```
-
-### 2. CORS 配置
-
-```yaml
-# ✅ 生产环境：明确指定允许的源
-mimir:
-  boot:
-    web:
-      cors:
-        enabled: true
-        allowedOrigins:
-          - "https://www.example.com"
-          - "https://admin.example.com"
-
-# ❌ 生产环境：不要使用 "*"（安全风险）
-# allowedOrigins: ["*"]
-```
-
-### 3. 日期时间格式
-
-```yaml
-# ✅ 统一使用标准格式
-mimir:
-  boot:
-    web:
-      serialization:
-        dateTimeFormat: "yyyy-MM-dd HH:mm:ss"
-        dateFormat: "yyyy-MM-dd"
-        timeFormat: "HH:mm:ss"
-        timeZone: "Asia/Shanghai"
-```
-
-### 4. 空值处理
-
-```yaml
-# ✅ 不输出 null 值（减少响应体积）
-mimir:
-  boot:
-    web:
-      serialization:
-        writeNulls: false
-```
-
-### 5. 响应增强
-
-```java
-// ✅ 让响应增强器自动填充 traceId
-@GetMapping("/api/user/{id}")
-public R<UserVO> getUser(@PathVariable Long id) {
-    // 无需手动设置 traceId
-    return R.success(UserVO.from(user));
-}
-
-// ❌ 不需要手动设置 traceId（除非有特殊需求）
-R<UserVO> response = R.success(UserVO.from(user));
-response.setTraceId("custom-trace-id");  // 通常不需要
-return response;
-```
+- **统一 TraceId 与响应增强**：由 `TraceInterceptor`（或启用的标准追踪）自动维护 MDC 与响应头，并由 `ResponseBodyEnhancer` 为 `R` 响应对象补填 `traceId`，业务代码无需手动调用 `response.setTraceId(...)`。
+- **生产 CORS 最小白名单**：生产环境仅配置明确的 `allowedOrigins` 域名列表，避免使用 `"*"`，并按需在 `exposedHeaders` 暴露 `X-Trace-Id` 与 `X-Request-Id`（配置示例见[CORS 跨域配置](#cors-跨域配置)）。
+- **保持统一序列化策略**：沿用默认的日期时间格式、`Asia/Shanghai` 时区与 `writeNulls: false` 减少响应体积；接口含超出 JavaScript 安全整数范围的雪花 ID 等大整数时，按需开启 `write-large-integers-as-string`（详见[日期参数与 JSON 迁移](#日期参数与-json-迁移)）。
+- **严格区分代理边界**：仅在受控反向代理覆盖且禁止客户端直连应用端口时配置容器 `remoteip` 或 `forward-headers-strategy`，不要信任公网直传转发头。
 
 ## 升级和兼容性
 
@@ -665,6 +509,7 @@ return response;
 - [Mimir Boot 项目主页](../../README.md) - 项目总体说明
 - [Mimir Boot Common](../../mimir-boot-common/README.md) - 公共组件说明
 - [Mimir Boot Starter Exception](../mimir-boot-starter-exception/README.md) - 异常处理启动器（本模块依赖）
+- [Mimir Boot Starter Tracing](../mimir-boot-starter-tracing/README.md) - 可选链路追踪启动器（启用后接管 W3C 入口追踪）
 
 ## 许可证
 

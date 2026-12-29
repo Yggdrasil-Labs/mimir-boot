@@ -25,9 +25,10 @@ Mimir Boot Starter Exception 提供了开箱即用的全局异常处理功能：
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-starter-exception</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 **注意**：此模块已依赖 `mimir-boot-common`，会自动引入异常体系（`BizException`、`SystemException`、`ErrorCode` 等）。
 
@@ -67,14 +68,15 @@ public class UserController {
 }
 ```
 
-**响应示例**：
+**响应示例**（与 Web Starter 联用且默认 `writeNulls=false` 时不输出值为 `null` 的 `data` 字段；独立使用原生 Jackson 或开启 `writeNulls=true` 时输出 `"data": null`）：
 
 ```json
 {
   "code": "20001",
   "message": "数据不存在",
-  "data": null,
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
 
@@ -105,8 +107,9 @@ public class PaymentService {
 {
   "code": "10000",
   "message": "系统错误",
-  "data": null,
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
 
@@ -158,7 +161,9 @@ POST /api/user
     "username: 用户名不能为空",
     "email: 邮箱格式不正确"
   ],
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
 
@@ -310,8 +315,9 @@ public R<UserVO> getUser(@PathVariable Long id) {
 {
   "code": "00004",
   "message": "参数类型不匹配: id，期望类型: Long",
-  "data": null,
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
 
@@ -338,10 +344,13 @@ POST /api/user
 {
   "code": "00004",
   "message": "请求体格式错误",
-  "data": null,
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
+
+**日志脱敏边界**：该分支记录 `WARN` 日志时仅输出根因异常类型以及 JSON 解析行列位置（`line`/`column`），不输出原始异常消息或请求体片段，避免敏感载荷进入日志。
 
 ### 7. HTTP 请求方法不支持异常
 
@@ -356,8 +365,9 @@ POST /api/user
 {
   "code": "20004",
   "message": "请求方法 POST 不支持，支持的方法: GET",
-  "data": null,
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
 
@@ -385,8 +395,9 @@ spring:
 {
   "code": "20001",
   "message": "未找到请求路径: GET /api/nonexistent",
-  "data": null,
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
 
@@ -394,13 +405,13 @@ spring:
 
 #### Exception（兜底处理）
 
-- **HTTP 状态码**：500
+- **HTTP 状态码**：默认 500；若异常根类型上声明了合并 `@ResponseStatus`，优先采用注解声明的 HTTP 状态码（`BaseException`、`ResponseStatusException` 与 `ErrorResponseException` 由各自专属分支处理）
 - **触发条件**：所有未被上述处理器捕获的异常
 
 **处理逻辑**：
 
 1. 如果异常实现了 `IException` 接口，使用其错误码和消息
-2. 否则使用默认系统错误：`ErrorCode.SYSTEM_ERROR`
+2. 否则按解析后的 HTTP 状态码映射 `ErrorCode`（默认 500 映射为 `ErrorCode.SYSTEM_ERROR`；`401→UNAUTHORIZED`、`403→FORBIDDEN`、`404→DATA_NOT_FOUND`、`405/406/415→OPERATION_NOT_ALLOWED`、`413→PARAM_INVALID`、其余 `4xx→PARAM_ERROR`、其余 `5xx→SYSTEM_ERROR`、其他→`FAIL`）；若状态码属于禁止响应体的 `1xx`/`204`/`205`/`304`，直接返回空响应体且不调用响应工厂
 
 **响应示例**：
 
@@ -408,17 +419,19 @@ spring:
 {
   "code": "10000",
   "message": "系统错误",
-  "data": null,
-  "traceId": "a1b2c3d4e5f6"
+  "timestamp": 1735459200000,
+  "traceId": "a1b2c3d4e5f6",
+  "success": false
 }
 ```
 
 ### 10. Spring 6 请求与资源异常
 
-默认响应工厂下，下列异常返回 `R` 响应，并保留 Spring 的 HTTP 语义；自定义 `ExceptionResponseFactory` 可以改变响应对象：
+默认响应工厂下，下列异常返回 `R` 响应，并保留 Spring 的 HTTP 语义（无实体状态 `1xx`/`204`/`205`/`304` 直接返回空响应体，不调用响应工厂）；自定义 `ExceptionResponseFactory` 可以改变响应对象：
 
 | 异常 | HTTP 状态 | 错误码语义 |
 | --- | --- | --- |
+| `ResponseStatusException` / `ErrorResponseException` | 保留异常声明的状态码与协议头 | 实现 `IException` 时用其 code/message；否则按上节状态码规则映射 `ErrorCode` |
 | `HandlerMethodValidationException`（入参） | 400 | `PARAM_INVALID` |
 | `HandlerMethodValidationException`（返回值） | 500 | `SYSTEM_ERROR` |
 | `ConstraintViolationException`（确认是输入） | 400 | `PARAM_INVALID` |
@@ -498,7 +511,7 @@ public Object beforeBodyWrite(Object body, MethodParameter type, MediaType media
 
 - 自动使用 `LogSanitizer.sanitize()` 清理日志内容，防止日志注入攻击
 - `SystemException` 和 `BaseException` 在全局处理器输出 `ERROR` 日志时故意不打印 `cause` 异常堆栈，避免底层驱动或第三方客户端异常消息中的敏感明文泄露到日志；需要保留排障堆栈时，请在业务捕获并包装为 `SystemException` 之前按脱敏规范记录，或在调试场景显式检查异常链
-- 旧模式（`structured-details-enabled=false`）下处理参数绑定/校验异常时，响应体保持向后兼容格式，但对 `FieldError.isBindingFailure()` 的类型绑定失败项在 `WARN` 日志中统一掩码为 `[bindingFailure]`，不把原始拒绝值写入日志
+- 旧模式（`structured-details-enabled=false`）下处理参数绑定/校验异常时，响应体保持向后兼容格式（`MethodArgumentNotValidException` 拼接为 `"field: message"`，`BindException` 仅拼接 `"message"`），但对 `FieldError.isBindingFailure()` 的类型绑定失败项在 `WARN` 日志中统一掩码为 `[bindingFailure]`，不把原始拒绝值写入日志
 
 ## 最佳实践
 
@@ -551,7 +564,7 @@ public class CreateUserRequest {
 
 // ❌ 不要手动校验参数（由全局异常处理器统一处理）
 if (StringUtils.isEmpty(username)) {
-    throw new BizException("用户名不能为空");  // 应该使用 @NotBlank
+    throw new BizException("00004", "用户名不能为空");  // 应该使用 @NotBlank
 }
 ```
 
@@ -600,9 +613,18 @@ Starter Exception 依赖 `mimir-boot-common` 模块，自动引入：
 如果需要处理特定异常，可以创建自定义异常处理器：
 
 ```java
+import com.yggdrasil.labs.common.response.R;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice
 public class CustomExceptionHandler {
-    
+
     @ExceptionHandler(CustomException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public R<?> handleCustomException(CustomException e) {
@@ -611,7 +633,7 @@ public class CustomExceptionHandler {
 }
 ```
 
-**注意**：自定义异常处理器的优先级高于全局异常处理器，会优先匹配。
+**注意**：`MimirExceptionHandler` 默认使用 `Ordered.LOWEST_PRECEDENCE` 优先级；若需确保自定义异常处理器先于默认处理器匹配，请显式标注高于 `Ordered.LOWEST_PRECEDENCE` 的 `@Order`（例如 `@Order(Ordered.HIGHEST_PRECEDENCE)`），不要省略 `@Order` 依赖默认 Bean 注册顺序。
 
 ## 技术栈
 

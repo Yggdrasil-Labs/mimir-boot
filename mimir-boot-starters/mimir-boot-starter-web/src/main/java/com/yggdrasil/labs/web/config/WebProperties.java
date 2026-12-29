@@ -22,7 +22,7 @@ import lombok.ToString;
  * <ul>
  *   <li>统一配置 Web 层的通用特性
  *   <li>支持 CORS、序列化和响应增强等配置
- *   <li>提供合理地默认值
+ *   <li>提供合理的默认值
  * </ul>
  *
  * @author Yggdrasil Labs
@@ -98,7 +98,7 @@ public class WebProperties {
         /** 是否允许携带凭证 默认：false */
         private boolean allowCredentials = false;
 
-        /** 预检请求的有效期（秒） 默认：3600（1小时） */
+        /** 预检请求的有效期（Duration 格式，如 1h 或 3600s；无单位数值按毫秒解析） 默认：1h */
         private Duration maxAge = Duration.ofHours(1);
 
         /** 暴露的响应头 */
@@ -187,13 +187,25 @@ public class WebProperties {
         /** 是否启用 XSS 防护 默认：true */
         private boolean xssProtectionEnabled = true;
 
-        /** 获取已弃用的安全增强开关。 */
+        /**
+         * 获取已弃用的安全增强开关。
+         *
+         * @return 仅用于兼容的开关值
+         * @deprecated 该配置从未在运行时生效；保留仅为 2.x 兼容。
+         */
+        @Deprecated(since = "2.1.1", forRemoval = false)
         @DeprecatedConfigurationProperty(reason = "该配置从未在运行时生效；保留仅为 2.x 兼容。", since = "2.1.1")
         public boolean isEnabled() {
             return enabled;
         }
 
-        /** 获取已弃用的最大请求大小配置。 */
+        /**
+         * 获取已弃用的最大请求大小配置。
+         *
+         * @return 仅用于兼容的配置值
+         * @deprecated 该配置从未在运行时生效；请求大小限制请使用 spring.servlet.multipart.max-request-size。
+         */
+        @Deprecated(since = "2.1.1", forRemoval = false)
         @DeprecatedConfigurationProperty(
                 reason = "该配置从未在运行时生效；请求大小限制请使用 spring.servlet.multipart.max-request-size。",
                 since = "2.1.1")
@@ -201,7 +213,13 @@ public class WebProperties {
             return maxRequestSize;
         }
 
-        /** 获取已弃用的单文件最大大小配置。 */
+        /**
+         * 获取已弃用的单文件最大大小配置。
+         *
+         * @return 仅用于兼容的配置值
+         * @deprecated 该配置从未在运行时生效；单文件大小限制请使用 spring.servlet.multipart.max-file-size。
+         */
+        @Deprecated(since = "2.1.1", forRemoval = false)
         @DeprecatedConfigurationProperty(
                 reason = "该配置从未在运行时生效；单文件大小限制请使用 spring.servlet.multipart.max-file-size。",
                 since = "2.1.1")
@@ -209,7 +227,13 @@ public class WebProperties {
             return maxFileSize;
         }
 
-        /** 获取已弃用的 XSS 防护开关。 */
+        /**
+         * 获取已弃用的 XSS 防护开关。
+         *
+         * @return 仅用于兼容的开关值
+         * @deprecated 该配置从未在运行时生效；保留仅为 2.x 兼容。
+         */
+        @Deprecated(since = "2.1.1", forRemoval = false)
         @DeprecatedConfigurationProperty(reason = "该配置从未在运行时生效；保留仅为 2.x 兼容。", since = "2.1.1")
         public boolean isXssProtectionEnabled() {
             return xssProtectionEnabled;
