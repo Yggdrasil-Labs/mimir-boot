@@ -43,7 +43,7 @@ final class KeyValueMasker {
     }
 
     /** 字段名按首字符分组的查找表：候选保持原长度降序；ASCII 字母同时登记大小写，其余字符只登记原字符，与逐个比较首字符的语义一致。 */
-    private static final class FieldNameIndex {
+    static final class FieldNameIndex {
 
         private final String[][] ascii = new String[128][];
 
@@ -83,6 +83,10 @@ final class KeyValueMasker {
             }
             this.maxLength = longest;
             this.empty = orderedNames.isEmpty();
+        }
+
+        int maxLength() {
+            return maxLength;
         }
 
         private String[] candidates(char initial) {
@@ -147,24 +151,24 @@ final class KeyValueMasker {
         if (fieldName == null) {
             return null;
         }
-        int cursor = index + fieldName.length();
-        if (cursor < message.length() && isQuote(message.charAt(cursor))) {
-            cursor++;
-        }
-        while (cursor < message.length() && Character.isWhitespace(message.charAt(cursor))) {
-            cursor++;
-        }
-        if (cursor >= message.length()
-                || (message.charAt(cursor) != '=' && message.charAt(cursor) != ':')) {
+        int separator =
+                NextSensitiveKeyDetector.findSeparatorAfterKey(message, index + fieldName.length());
+        if (separator < 0) {
             return null;
         }
-        cursor++;
-        while (cursor < message.length() && Character.isWhitespace(message.charAt(cursor))) {
-            cursor++;
+        int valueStart =
+                NextSensitiveKeyDetector.skipToValueStartOnSameLine(message, separator + 1);
+        if (valueStart < 0) {
+            return null;
         }
-        int valueStart = cursor;
         int valueEnd = valueEnd(message, valueStart);
-        return valueEnd == valueStart ? null : new SensitiveFieldValue(valueStart, valueEnd);
+        if (valueEnd == valueStart
+                || (valueStart > separator + 1
+                        && NextSensitiveKeyDetector.looksLikeNextKeyValueField(
+                                message, valueStart, valueEnd, fieldNames))) {
+            return null;
+        }
+        return new SensitiveFieldValue(valueStart, valueEnd);
     }
 
     private static void appendMaskedFieldValue(
@@ -178,7 +182,7 @@ final class KeyValueMasker {
         }
     }
 
-    private static String matchingFieldName(String message, int index, FieldNameIndex fieldNames) {
+    static String matchingFieldName(String message, int index, FieldNameIndex fieldNames) {
         String[] candidates = fieldNames.candidates(message.charAt(index));
         if (candidates == null) {
             return null;
@@ -226,7 +230,7 @@ final class KeyValueMasker {
         return cursor;
     }
 
-    private static boolean isQuote(char value) {
+    static boolean isQuote(char value) {
         return value == '\"' || value == '\'';
     }
 
@@ -237,7 +241,7 @@ final class KeyValueMasker {
         return nextColon < 0 ? nextEquals : Math.min(nextEquals, nextColon);
     }
 
-    private static int fieldNameEnd(String message, int index, int separator) {
+    static int fieldNameEnd(String message, int index, int separator) {
         int keyEnd = separator;
         while (keyEnd > index && Character.isWhitespace(message.charAt(keyEnd - 1))) {
             keyEnd--;

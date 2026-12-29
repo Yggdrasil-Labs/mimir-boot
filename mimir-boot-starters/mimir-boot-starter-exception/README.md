@@ -497,6 +497,8 @@ public Object beforeBodyWrite(Object body, MethodParameter type, MediaType media
 **安全特性**：
 
 - 自动使用 `LogSanitizer.sanitize()` 清理日志内容，防止日志注入攻击
+- `SystemException` 和 `BaseException` 在全局处理器输出 `ERROR` 日志时故意不打印 `cause` 异常堆栈，避免底层驱动或第三方客户端异常消息中的敏感明文泄露到日志；需要保留排障堆栈时，请在业务捕获并包装为 `SystemException` 之前按脱敏规范记录，或在调试场景显式检查异常链
+- 旧模式（`structured-details-enabled=false`）下处理参数绑定/校验异常时，响应体保持向后兼容格式，但对 `FieldError.isBindingFailure()` 的类型绑定失败项在 `WARN` 日志中统一掩码为 `[bindingFailure]`，不把原始拒绝值写入日志
 
 ## 最佳实践
 
@@ -556,7 +558,7 @@ if (StringUtils.isEmpty(username)) {
 ### 4. 异常链传递
 
 ```java
-// ✅ 保留原始异常信息
+// ✅ 保留原始异常信息（便于代码层检查与测试断言；如需保留底层堆栈用于排查，请在抛出前做好脱敏日志）
 try {
     thirdPartyService.call();
 } catch (Exception e) {
@@ -568,6 +570,8 @@ catch (Exception e) {
     throw new SystemException(ErrorCode.SYSTEM_ERROR);  // 没有传入 cause
 }
 ```
+
+> **提示**：全局异常处理器记录 `SystemException` / `BaseException` 的 `ERROR` 日志时默认不输出 `cause` 堆栈，以防止底层敏感信息泄露。若需留存受控诊断信息，请在调用侧脱敏后记录，不要假设全局处理器会自动打印 `cause` 堆栈。
 
 ### 5. 异常消息设计
 

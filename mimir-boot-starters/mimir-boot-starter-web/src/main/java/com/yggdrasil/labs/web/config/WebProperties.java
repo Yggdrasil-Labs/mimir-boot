@@ -186,6 +186,34 @@ public class WebProperties {
 
         /** 是否启用 XSS 防护 默认：true */
         private boolean xssProtectionEnabled = true;
+
+        /** 获取已弃用的安全增强开关。 */
+        @DeprecatedConfigurationProperty(reason = "该配置从未在运行时生效；保留仅为 2.x 兼容。", since = "2.1.1")
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        /** 获取已弃用的最大请求大小配置。 */
+        @DeprecatedConfigurationProperty(
+                reason = "该配置从未在运行时生效；请求大小限制请使用 spring.servlet.multipart.max-request-size。",
+                since = "2.1.1")
+        public int getMaxRequestSize() {
+            return maxRequestSize;
+        }
+
+        /** 获取已弃用的单文件最大大小配置。 */
+        @DeprecatedConfigurationProperty(
+                reason = "该配置从未在运行时生效；单文件大小限制请使用 spring.servlet.multipart.max-file-size。",
+                since = "2.1.1")
+        public int getMaxFileSize() {
+            return maxFileSize;
+        }
+
+        /** 获取已弃用的 XSS 防护开关。 */
+        @DeprecatedConfigurationProperty(reason = "该配置从未在运行时生效；保留仅为 2.x 兼容。", since = "2.1.1")
+        public boolean isXssProtectionEnabled() {
+            return xssProtectionEnabled;
+        }
     }
 
     /** 响应增强配置 */

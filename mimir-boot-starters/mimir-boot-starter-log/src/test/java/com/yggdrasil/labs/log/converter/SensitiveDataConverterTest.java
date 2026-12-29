@@ -1153,4 +1153,42 @@ class SensitiveDataConverterTest extends BaseUnitTest {
         assertFalse(escapedQuote.contains("secret"));
         assertFalse(escapedBackslash.contains("secret"));
     }
+
+    @Test
+    void emptySensitiveFieldDoesNotConsumeFollowingSensitiveKey() {
+        SensitiveDataConverter.publishConfiguration(
+                List.of("password", "token"), List.of(), "****");
+
+        String colonNext = converter.maskSensitiveData("password= token: abc789");
+        String spacedEqualsNext = converter.maskSensitiveData("pwd= token = abc789");
+        String quotedNext = converter.maskSensitiveData("password= \"token\": \"abc789\"");
+        String jsonNext = converter.maskSensitiveData("password= {\"token\": \"abc789\"}");
+        String newlineNext = converter.maskSensitiveData("password=\ntoken=abc789");
+
+        assertFalse(colonNext.contains("abc789"), colonNext);
+        assertFalse(spacedEqualsNext.contains("abc789"), spacedEqualsNext);
+        assertFalse(quotedNext.contains("abc789"), quotedNext);
+        assertFalse(jsonNext.contains("abc789"), jsonNext);
+        assertFalse(newlineNext.contains("abc789"), newlineNext);
+
+        assertEquals("password=****", converter.maskSensitiveData("password=abc:def"));
+        assertEquals("token: ****", converter.maskSensitiveData("token: dXNlcjpwYXNz=="));
+        assertEquals(
+                "token: **** status=ok", converter.maskSensitiveData("token: dXNlcjE= status=ok"));
+    }
+
+    @Test
+    void emailAddressRuleAvoidsQuadraticBacktrackingOnLongTextWithoutAtSign() {
+        SensitiveDataConverter.publishConfiguration(List.of("email_address"), List.of(), "****");
+        String longPayload = "a".repeat(65_536);
+
+        long startNanos = System.nanoTime();
+        String unchanged = converter.maskSensitiveData(longPayload);
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+
+        assertEquals(longPayload, unchanged);
+        assertTrue(elapsedMillis < 500, "超长无 @ 文本脱敏耗时过长: " + elapsedMillis + "ms");
+        assertEquals(
+                "contact **** now", converter.maskSensitiveData("contact alice@example.com now"));
+    }
 }

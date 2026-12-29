@@ -239,13 +239,97 @@ class SensitiveDataConverterEquivalenceTest {
                     || (message.charAt(cursor) != '=' && message.charAt(cursor) != ':')) {
                 return null;
             }
+            int separator = cursor;
             cursor++;
             while (cursor < message.length() && Character.isWhitespace(message.charAt(cursor))) {
+                char whitespace = message.charAt(cursor);
+                if (whitespace == '\n' || whitespace == '\r') {
+                    return null;
+                }
                 cursor++;
             }
             int valueStart = cursor;
             int valueEnd = valueEnd(message, valueStart);
-            return valueEnd == valueStart ? null : new int[] {valueStart, valueEnd};
+            if (valueEnd == valueStart) {
+                return null;
+            }
+            if (valueStart > separator + 1
+                    && looksLikeNextSensitiveField(message, valueStart, valueEnd, fieldNames)) {
+                return null;
+            }
+            return new int[] {valueStart, valueEnd};
+        }
+
+        private static boolean looksLikeNextSensitiveField(
+                String message, int valueStart, int valueEnd, List<String> fieldNames) {
+            int nextNonSpace = skipHorizontalWhitespace(message, valueEnd);
+            if (nextNonSpace < message.length()
+                    && (message.charAt(nextNonSpace) == '=' || message.charAt(nextNonSpace) == ':')
+                    && hasFollowingValue(message, nextNonSpace + 1)) {
+                int keyEnd = stripTrailingKeyTrivia(message, valueStart, nextNonSpace);
+                return endsWithSensitiveFieldName(message, valueStart, keyEnd, fieldNames);
+            }
+            if (isQuote(message.charAt(valueStart)) || valueEnd - valueStart < 2) {
+                return false;
+            }
+            char last = message.charAt(valueEnd - 1);
+            boolean endsWithKeySeparator =
+                    last == ':' || (last == '=' && message.charAt(valueEnd - 2) != '=');
+            if (endsWithKeySeparator && hasFollowingValue(message, valueEnd)) {
+                int keyEnd = stripTrailingKeyTrivia(message, valueStart, valueEnd - 1);
+                return endsWithSensitiveFieldName(message, valueStart, keyEnd, fieldNames);
+            }
+            return false;
+        }
+
+        private static int stripTrailingKeyTrivia(String message, int minStart, int separator) {
+            int keyEnd = separator;
+            while (keyEnd > minStart && Character.isWhitespace(message.charAt(keyEnd - 1))) {
+                keyEnd--;
+            }
+            return keyEnd > minStart && isQuote(message.charAt(keyEnd - 1)) ? keyEnd - 1 : keyEnd;
+        }
+
+        private static boolean endsWithSensitiveFieldName(
+                String message, int minStart, int keyEnd, List<String> fieldNames) {
+            for (int start = minStart; start < keyEnd; start++) {
+                char initial = message.charAt(start);
+                for (String candidate : fieldNames) {
+                    char first = candidate.charAt(0);
+                    boolean same =
+                            initial == first
+                                    || ((initial ^ 32) == first
+                                            && (initial >= 'A' && initial <= 'Z'
+                                                    || initial >= 'a' && initial <= 'z'));
+                    if (same
+                            && message.regionMatches(
+                                    true, start, candidate, 0, candidate.length())) {
+                        if (start + candidate.length() == keyEnd) {
+                            return true;
+                        }
+                        break;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static int skipHorizontalWhitespace(String message, int start) {
+            int cursor = start;
+            while (cursor < message.length()
+                    && (message.charAt(cursor) == ' ' || message.charAt(cursor) == '\t')) {
+                cursor++;
+            }
+            return cursor;
+        }
+
+        private static boolean hasFollowingValue(String message, int start) {
+            int next = skipHorizontalWhitespace(message, start);
+            if (next >= message.length()) {
+                return false;
+            }
+            char c = message.charAt(next);
+            return c != '\n' && c != '\r' && c != ',' && c != '}' && c != ']';
         }
 
         private static int valueEnd(String message, int valueStart) {
