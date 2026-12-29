@@ -1,10 +1,6 @@
-# mimir-boot-starter-rpc-core
+# Mimir Boot Starter RPC Core
 
 RPC 内核抽象模块，提供统一调用模型、上下文与可插拔扩展点，供 Dubbo/Feign 等 RPC 框架适配。治理、观测、安全等具体实现由其他 Starter（log/metrics/security/governance 等）按需接入。
-
-标准调用链通过可选 `RpcTracingStrategy` 接入，不为 RPC Core 引入追踪实现依赖。`startClient` / `startServer` 返回 `RpcTraceCall`，分别接受元数据与载体写入器 / 读取器；写入器接收 null 表示移除字段。句柄可跨线程持有，`openScope()` 的作用域须在创建它的线程关闭；关闭作用域不结束调用，`finish(RpcCallResult, OptionalInt)` 并发重复执行仅首次生效。HTTP 适配器传入状态码，其他协议传空值。
-
-未安装策略时继续执行既有 `RpcTracerBridge`，原公开签名和自定义 Hook 保持兼容。直接使用 `RpcExecutionTemplate` 时，旧 Bridge 注入只服从核心的 `context-propagation-enabled`；Feign / Dubbo 各自使用自己的协议传播开关。真实追踪启用后，协议策略独占 W3C 标准字段，旧 Bridge 可继续承担 requestId 等扩展职责。
 
 ## 模块概述和用途
 
@@ -21,17 +17,18 @@ RPC 内核抽象模块，提供统一调用模型、上下文与可插拔扩展�
 
 ## 快速开始指南
 
-1) 引入依赖
+1. 引入依赖
 
-    ```xml
-    <dependency>
-      <groupId>io.github.yggdrasil-labs</groupId>
-      <artifactId>mimir-boot-starter-rpc-core</artifactId>
-      <version>YOUR_RELEASE_VERSION</version>
-    </dependency>
-    ```
+   ```xml
+   <dependency>
+     <groupId>io.github.yggdrasil-labs</groupId>
+     <artifactId>mimir-boot-starter-rpc-core</artifactId>
+   </dependency>
+   ```
 
-2) （可选）实现自定义 `RpcHook` / `RpcTracerBridge` 并声明为 Spring Bean
+   已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
+
+2. （可选）实现自定义 `RpcHook` / `RpcTracerBridge` 并声明为 Spring Bean
 
 ## 配置说明
 
@@ -43,6 +40,12 @@ mimir:
         enabled: true
         context-propagation-enabled: true
 ```
+
+## 标准调用链与策略边界
+
+标准调用链通过可选 `RpcTracingStrategy` 接入，不为 RPC Core 引入追踪实现依赖。`startClient` / `startServer` 返回 `RpcTraceCall`，分别接受元数据与载体写入器 / 读取器；写入器接收 null 表示移除字段。句柄可跨线程持有，`openScope()` 的作用域须在创建它的线程关闭；关闭作用域不结束调用，`finish(RpcCallResult, OptionalInt)` 并发重复执行仅首次生效。HTTP 适配器传入状态码，其他协议传 `OptionalInt.empty()`（或调用单参 `finish(RpcCallResult)`）。
+
+未安装策略时继续执行既有 `RpcTracerBridge`，原公开签名和自定义 Hook 保持兼容。直接使用 `RpcExecutionTemplate` 时，旧 Bridge 注入只服从核心的 `context-propagation-enabled`；Feign / Dubbo 各自使用自己的协议传播开关。真实追踪启用后，协议策略独占 W3C 标准字段，旧 Bridge 可继续承担 requestId 等扩展职责。
 
 ## 使用示例
 
@@ -157,5 +160,6 @@ try {
 
 ## 相关文档
 
-- Dubbo 接入层：`mimir-boot-starter-dubbo`
-- Feign 接入层：`mimir-boot-starter-feign`
+- Dubbo 接入层：[`mimir-boot-starter-dubbo`](../mimir-boot-starter-dubbo/README.md)
+- Feign 接入层：[`mimir-boot-starter-feign`](../mimir-boot-starter-feign/README.md)
+- 链路追踪：[`mimir-boot-starter-tracing`](../mimir-boot-starter-tracing/README.md)
