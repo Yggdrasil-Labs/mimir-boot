@@ -144,22 +144,30 @@ public final class MdcScope implements AutoCloseable {
     }
 
     /** 幂等恢复进入作用域前捕获的 MDC 键；重复调用安全无副作用。 */
+    // 恢复全部键时必须捕获 Error 并保留首个异常，按对象身份避免 addSuppressed 自引用。
+    @SuppressWarnings({"java:S1181", "PMD.CompareObjectsWithEquals"})
     @Override
     public void close() {
         if (keys == null || !closed.compareAndSet(false, true)) {
             return;
         }
-        restoreFrom(keys.length - 1);
-    }
-
-    private void restoreFrom(int index) {
-        if (index < 0) {
-            return;
+        Throwable primaryFailure = null;
+        for (int index = keys.length - 1; index >= 0; index--) {
+            try {
+                applyValue(keys[index], previousValues[index]);
+            } catch (RuntimeException | Error failure) {
+                if (primaryFailure == null) {
+                    primaryFailure = failure;
+                } else if (failure != primaryFailure) {
+                    primaryFailure.addSuppressed(failure);
+                }
+            }
         }
-        try {
-            applyValue(keys[index], previousValues[index]);
-        } finally {
-            restoreFrom(index - 1);
+        if (primaryFailure instanceof RuntimeException runtimeException) {
+            throw runtimeException;
+        }
+        if (primaryFailure instanceof Error error) {
+            throw error;
         }
     }
 

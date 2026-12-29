@@ -80,4 +80,10 @@ class LogSanitizerTest {
         // \u0007 移除后并 trim -> "ok"
         assertEquals("ok", result.get(3));
     }
+
+    @Test
+    void escapeControls_removes_del_c1_and_unicode_line_separators() {
+        String input = "A\u007FB\u0085C\u009BD\u2028E\u2029F";
+        assertEquals("ABCDEF", LogSanitizer.escapeControls(input));
+    }
 }

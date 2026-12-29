@@ -198,6 +198,7 @@ class MyServiceTest {
 - `assertContainsKey(map, key)`: 断言 Map 包含 key
 - `assertNotBlank(str)`: 断言字符串不为空
 - `assertEquals(expected, actual)`: 断言相等（处理 null）
+- `assertLogContains(...)` 等日志断言方法与 `LogTestUtils` 共用 Logback 事件模型，测试运行时同样需要具备可选依赖 Logback
 
 #### MockDataBuilder
 
@@ -212,7 +213,7 @@ MockDataBuilder.of(MyClass.class)
 
 #### LogTestUtils
 
-提供基于 Logback `ListAppender` 的日志断言：`setupLogger`、`cleanupLogger`、`assertLogLevel`、`assertLogContains`、`assertLogStatus` 与 `getLogSize`。使用这些方法时，测试运行时需要具备 Logback；该依赖在 Starter 中标记为可选依赖。
+提供基于 Logback `ListAppender` 的日志断言：`setupLogger`、`cleanupLogger(appender)`、`cleanupLogger(loggerName, appender)`、`cleanupAll`、`assertLogLevel`、`assertLogContains`、`assertLogStatus` 与 `getLogSize`。其中 `cleanupLogger(appender)` 可按 `setupLogger` 记录的原始 logger 名称直接清理，`TestUtils.cleanupTestEnvironment()`（含 `BaseUnitTest` / `BaseIntegrationTest` / `BaseWebTest` 的自动清理）也会在 Logback 可用时一并清理通过 `setupLogger` 挂载的 appender。使用这些方法时，测试运行时需要具备 Logback；该依赖在 Starter 中标记为可选依赖。
 
 #### Servlet Mock 构建器
 
@@ -279,6 +280,8 @@ Web 测试基类，提供：
 ### 测试环境配置
 
 `BaseIntegrationTest`、`BaseWebTest` 和 `@MimirBootTest` 会激活 `test` profile。Starter 自身不再通过类路径资源注入数据库策略、`show-sql` 或固定应用名；接入方应在自己的 `application-test.yml` 中显式配置测试环境。
+
+出于 2.x 向后兼容，Starter 的类路径资源 `application-test.yml` 仍保留 4 项默认日志级别：`logging.level.root=INFO`、`logging.level.com.yggdrasil.labs=DEBUG`、`logging.level.org.springframework=WARN`、`logging.level.org.hibernate=DEBUG`。按 Spring Boot `ConfigData` 优先级，激活 `@ActiveProfiles("test")` 时，profile 专属文件（含依赖 JAR 中的 `application-test.yml`）优先级高于接入方非 profile 的 `application.yml`；如需覆盖这些日志级别，请写入接入方自己的 `src/test/resources/application-test.yml`（或通过 `@TestPropertySource` / 测试属性覆盖）。
 
 ### 依赖管理
 

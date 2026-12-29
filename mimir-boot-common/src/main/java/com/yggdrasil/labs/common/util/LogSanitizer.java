@@ -2,9 +2,14 @@ package com.yggdrasil.labs.common.util;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** 日志内容清理工具，防止日志注入攻击。 */
 public final class LogSanitizer {
+
+    private static final Pattern NON_PRINTABLE_ASCII = Pattern.compile("[^\\x20-\\x7E]");
+    private static final Pattern CONTROL_CHARS =
+            Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F\\u2028\\u2029]");
 
     private LogSanitizer() {}
 
@@ -20,7 +25,7 @@ public final class LogSanitizer {
         if (input == null) {
             return "null";
         }
-        return input.replaceAll("[^\\x20-\\x7E]", "");
+        return NON_PRINTABLE_ASCII.matcher(input).replaceAll("");
     }
 
     /** 对集合进行批量清理。 */
@@ -37,8 +42,8 @@ public final class LogSanitizer {
             return null;
         }
         String escaped = input.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
-        // 其余不可见控制字符直接移除
-        return escaped.replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]", "").trim();
+        // 其余不可见控制字符（含 ASCII DEL、C1 控制符及 Unicode 行/段分隔符）直接移除
+        return CONTROL_CHARS.matcher(escaped).replaceAll("").trim();
     }
 
     /** 批量转义控制字符。 */

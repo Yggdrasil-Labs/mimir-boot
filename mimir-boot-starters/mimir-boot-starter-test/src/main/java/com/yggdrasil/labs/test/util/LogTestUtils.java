@@ -1,9 +1,12 @@
 package com.yggdrasil.labs.test.util;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.slf4j.LoggerFactory;
 
@@ -37,6 +40,7 @@ import ch.qos.logback.core.read.ListAppender;
  */
 public final class LogTestUtils {
 
+    private static final String NULL_APPENDER_MESSAGE = "ListAppender 或日志列表为 null";
     private static final Object STATE_LOCK = new Object();
     private static final Map<Logger, LoggerCaptureState> LOGGER_STATES = new IdentityHashMap<>();
     private static final Map<ListAppender<ILoggingEvent>, Logger> APPENDER_LOGGERS =
@@ -76,6 +80,15 @@ public final class LogTestUtils {
     }
 
     /**
+     * 清理日志记录器（根据已追踪的 ListAppender 自动定位对应 Logger）。
+     *
+     * @param appender ListAppender 实例
+     */
+    public static void cleanupLogger(ListAppender<ILoggingEvent> appender) {
+        cleanupLogger((Logger) null, appender);
+    }
+
+    /**
      * 清理日志记录器
      *
      * @param loggerName 日志记录器名称
@@ -83,6 +96,10 @@ public final class LogTestUtils {
      */
     public static void cleanupLogger(String loggerName, ListAppender<ILoggingEvent> appender) {
         if (appender == null) {
+            return;
+        }
+        if (loggerName == null) {
+            cleanupLogger((Logger) null, appender);
             return;
         }
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
@@ -107,12 +124,6 @@ public final class LogTestUtils {
             }
             if (trackedLogger != null) {
                 trackedLogger.detachAppender(appender);
-            }
-            appender.stop();
-            if (appender.list != null) {
-                appender.list.clear();
-            }
-            if (trackedLogger != null) {
                 LoggerCaptureState state = LOGGER_STATES.get(trackedLogger);
                 if (state != null) {
                     state.remove(appender);
@@ -122,6 +133,29 @@ public final class LogTestUtils {
                     }
                 }
             }
+        }
+        withAppenderLock(
+                appender,
+                () -> {
+                    appender.stop();
+                    if (appender.list != null) {
+                        appender.list.clear();
+                    }
+                    return null;
+                });
+    }
+
+    /** 清理当前 JVM 中所有尚未卸载的日志捕获器并恢复对应 Logger 的原始状态。 */
+    public static void cleanupAll() {
+        List<ListAppender<ILoggingEvent>> active;
+        synchronized (STATE_LOCK) {
+            if (APPENDER_LOGGERS.isEmpty()) {
+                return;
+            }
+            active = new ArrayList<>(APPENDER_LOGGERS.keySet());
+        }
+        for (ListAppender<ILoggingEvent> appender : active) {
+            cleanupLogger(appender);
         }
     }
 
@@ -135,17 +169,24 @@ public final class LogTestUtils {
      */
     private static ILoggingEvent validateAndGetEvent(
             ListAppender<ILoggingEvent> appender, int index) {
-        if (appender == null || appender.list == null) {
-            throw new AssertionError("ListAppender 或日志列表为 null");
+        if (appender == null) {
+            throw new AssertionError(NULL_APPENDER_MESSAGE);
         }
-        int logCount = appender.list.size();
-        if (index < 0) {
-            throw new AssertionError("日志索引超出范围: index=" + index + ", 日志数量=" + logCount);
-        }
-        if (index >= logCount) {
-            throw new AssertionError("日志索引超出范围: " + index + " >= " + logCount);
-        }
-        return appender.list.get(index);
+        return withAppenderLock(
+                appender,
+                () -> {
+                    if (appender.list == null) {
+                        throw new AssertionError(NULL_APPENDER_MESSAGE);
+                    }
+                    int logCount = appender.list.size();
+                    if (index < 0) {
+                        throw new AssertionError("日志索引超出范围: index=" + index + ", 日志数量=" + logCount);
+                    }
+                    if (index >= logCount) {
+                        throw new AssertionError("日志索引超出范围: " + index + " >= " + logCount);
+                    }
+                    return appender.list.get(index);
+                });
     }
 
     /**
@@ -208,10 +249,26 @@ public final class LogTestUtils {
      * @return 已捕获的日志数量
      */
     public static int getLogSize(ListAppender<ILoggingEvent> appender) {
-        if (appender == null || appender.list == null) {
-            throw new AssertionError("ListAppender 或日志列表为 null");
+        if (appender == null) {
+            throw new AssertionError(NULL_APPENDER_MESSAGE);
         }
-        return appender.list.size();
+        return withAppenderLock(
+                appender,
+                () -> {
+                    if (appender.list == null) {
+                        throw new AssertionError(NULL_APPENDER_MESSAGE);
+                    }
+                    return appender.list.size();
+                });
+    }
+
+    // Logback AppenderBase.doAppend 在 ListAppender 实例本身加锁，读写或清空其内部 list 必须复用同一监视器。
+    @SuppressWarnings("PMD.AvoidParameterMonitor")
+    private static <T> T withAppenderLock(
+            ListAppender<ILoggingEvent> appender, Supplier<T> action) {
+        synchronized (appender) {
+            return action.get();
+        }
     }
 
     private static final class LoggerCaptureState {

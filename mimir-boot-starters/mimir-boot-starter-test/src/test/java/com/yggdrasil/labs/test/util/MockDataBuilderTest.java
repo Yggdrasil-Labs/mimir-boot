@@ -348,4 +348,29 @@ class MockDataBuilderTest {
         TestUser user = builder.build();
         assertEquals("多次调用3", user.getName(), "最后一次调用应覆盖前面的值");
     }
+
+    static class ClassWithStaticConstant {
+        static final String SHARED_TAG = "shared";
+        private String label;
+
+        public String getLabel() {
+            return label;
+        }
+
+        public void setLabel(String label) {
+            this.label = label;
+        }
+    }
+
+    @Test
+    void validatesNullClassNegativeCountAndSkipsStaticFields() {
+        assertThrows(IllegalArgumentException.class, () -> MockDataBuilder.of(null));
+        MockDataBuilder<ClassWithStaticConstant> builder =
+                MockDataBuilder.of(ClassWithStaticConstant.class).with(v -> v.setLabel("ok"));
+        assertThrows(IllegalArgumentException.class, () -> builder.buildList(-1));
+        List<ClassWithStaticConstant> list = builder.buildList(2);
+        assertEquals(2, list.size());
+        assertEquals("ok", list.get(0).getLabel());
+        assertEquals("ok", list.get(1).getLabel());
+    }
 }

@@ -1,6 +1,7 @@
 package com.yggdrasil.labs.test.util;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,9 @@ public class MockDataBuilder<T> {
     private final Class<T> clazz;
 
     private MockDataBuilder(Class<T> clazz) {
+        if (clazz == null) {
+            throw new IllegalArgumentException("clazz 不能为 null");
+        }
         this.clazz = clazz;
         try {
             this.instance = clazz.getDeclaredConstructor().newInstance();
@@ -84,6 +88,9 @@ public class MockDataBuilder<T> {
      * @return 实例列表
      */
     public List<T> buildList(int count, Consumer<T> customizer) {
+        if (count < 0) {
+            throw new IllegalArgumentException("count 不能为负数");
+        }
         List<T> list = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             try {
@@ -115,6 +122,9 @@ public class MockDataBuilder<T> {
         while (currentClass != null && currentClass != Object.class) {
             Field[] fields = currentClass.getDeclaredFields();
             for (Field field : fields) {
+                if (Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
                 try {
                     field.setAccessible(true);
                     Object value = field.get(source);

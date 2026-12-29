@@ -223,6 +223,7 @@ return R.success(BatchResult.of(items)); // 请求已处理完，逐项状态决
 
 - **CommonConstants** - 通用常量（分页、编码、日期格式等）
 - **CacheConstants** - 缓存常量（缓存名称、过期时间等）
+- **HttpHeaderConstants** - HTTP 请求头常量（TraceId、RequestId、用户/租户及代理 IP 头名）
 
 ### 6. 注解
 
@@ -240,9 +241,9 @@ try (MdcScope scope = MdcScope.put("traceId", traceId, "requestId", requestId)) 
 }
 ```
 
-可用工厂：`put(key, value)`、`put(key1, value1, key2, value2)`、`remove(key)`、`capture(keys...)`、`noop()`。仓库 PMD 规则 `AvoidDirectMdcMutation` 会在主源码中拦截未经豁免的直接 `MDC` 写调用。
+可用工厂：`put(key, value)`、`put(key1, value1, key2, value2)`、`remove(key)`、`capture(keys...)`、`noop()`。使用 `capture(keys...)` 捕获键后，可在作用域关闭前通过实例方法 `set(key1, value1, key2, value2)` 原地更新已捕获的键（若传入未捕获的键、或在作用域已关闭/为 `noop()` 时调用会抛出异常）。仓库 PMD 规则 `AvoidDirectMdcMutation` 会在主源码中拦截未经豁免的直接 `MDC` 写调用。
 
-### 7. DTO/VO 基础模型（COLA 4.0 架构）
+### 8. DTO/VO 基础模型（COLA 4.0 架构）
 
 - **BaseDTO** - 基础数据传输对象
   - 字段：createTime, updateTime, createBy, updateBy, remark
@@ -262,7 +263,7 @@ try (MdcScope scope = MdcScope.put("traceId", traceId, "requestId", requestId)) 
 
 - **PageQuery** - 分页查询对象
   - 继承：`Query`
-  - 组合：`PageRequest page`
+  - 组合：`PageRequest page`（当显式或经反序列化将 `page` 设为 `null` 时，setter 与 `toPageRequest()` 均回退为新的默认 `PageRequest`）
   - 用途：封装分页查询参数
 
 <a id="使用示例-1"></a>

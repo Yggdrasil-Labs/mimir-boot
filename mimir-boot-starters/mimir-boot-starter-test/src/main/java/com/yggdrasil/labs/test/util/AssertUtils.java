@@ -156,7 +156,9 @@ public final class AssertUtils {
      */
     public static void assertLogContains(ILoggingEvent event, String expectedText, String message) {
         Assertions.assertNotNull(event, message + ": 日志事件不能为 null");
+        Assertions.assertNotNull(expectedText, message + ": 期望文本不能为 null");
         String actualMessage = event.getFormattedMessage();
+        Assertions.assertNotNull(actualMessage, message + ": 实际日志消息不能为 null");
         Assertions.assertTrue(
                 actualMessage.contains(expectedText),
                 message + ": 日志不包含期望文本 '" + expectedText + "'，实际消息: " + actualMessage);

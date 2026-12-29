@@ -42,4 +42,18 @@ class PageQueryTest {
         assertEquals(CommonConstants.MAX_PAGE_SIZE, request.getPageSize());
         assertEquals("ASC", request.getOrderDirection());
     }
+
+    @Test
+    void null_page_falls_back_to_default_page_request() throws Exception {
+        UserPageQuery query = new ObjectMapper().readValue("{\"page\":null}", UserPageQuery.class);
+
+        PageRequest request = query.toPageRequest();
+        assertNotNull(request);
+        assertEquals(CommonConstants.DEFAULT_PAGE_NUMBER, request.getPageIndex());
+        assertEquals(CommonConstants.DEFAULT_PAGE_SIZE, request.getPageSize());
+
+        query.setPage(null);
+        assertNotNull(query.getPage());
+        assertNotNull(query.toPageRequest());
+    }
 }

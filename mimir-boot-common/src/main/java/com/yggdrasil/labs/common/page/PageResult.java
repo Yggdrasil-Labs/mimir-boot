@@ -109,6 +109,9 @@ public class PageResult<T extends Serializable> implements Serializable {
      * @return 空分页结果
      */
     public static <T extends Serializable> PageResult<T> empty(PageRequest pageRequest) {
+        if (pageRequest == null) {
+            throw new IllegalArgumentException("pageRequest 不能为 null");
+        }
         return empty(pageRequest.getPageIndex(), pageRequest.getPageSize());
     }
 

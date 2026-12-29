@@ -8,7 +8,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.lang.AbstractClassesTransformer;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.CompositeArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.Priority;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.Architectures.LayeredArchitecture;
 import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;
 
@@ -25,11 +32,39 @@ public final class MimirArchRules {
      */
     public static ArchRule noCycles(String rootPackage) {
         String root = ArchPackages.requirePackage(rootPackage, "rootPackage");
-        return SlicesRuleDefinition.slices()
-                .matching(root + ".(*)..")
-                .should()
-                .beFreeOfCycles()
-                .allowEmptyShould(true);
+        AbstractClassesTransformer<JavaClasses> allClasses =
+                new AbstractClassesTransformer<>("导入的生产类") {
+                    @Override
+                    public Iterable<JavaClasses> doTransform(JavaClasses classes) {
+                        return List.of(classes);
+                    }
+                };
+        ArchCondition<JavaClasses> hasRootClasses =
+                new ArchCondition<>("包含根包 " + root + " 下的类") {
+                    @Override
+                    public void check(JavaClasses classes, ConditionEvents events) {
+                        boolean matched =
+                                classes.stream()
+                                        .anyMatch(
+                                                javaClass ->
+                                                        ArchPackages.contains(
+                                                                root, javaClass.getPackageName()));
+                        events.add(
+                                new SimpleConditionEvent(
+                                        classes,
+                                        matched,
+                                        "未在导入类中找到根包 " + root + " 下的任何类，请检查 rootPackage 拼写或导入范围"));
+                    }
+                };
+        ArchRule cyclesRule =
+                SlicesRuleDefinition.slices()
+                        .matching(root + ".(*)..")
+                        .should()
+                        .beFreeOfCycles()
+                        .allowEmptyShould(true);
+        return CompositeArchRule.of(
+                        ArchRule.Factory.create(allClasses, hasRootClasses, Priority.MEDIUM))
+                .and(cyclesRule);
     }
 
     /**
