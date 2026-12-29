@@ -1,10 +1,10 @@
 ---
 version: v2.5.0
 status: in-progress
-branch: feature/mimir_boot_2.5.0
+branch: develop
 created: 2026-11-28
 released: null
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 # v2.5.0 版本记录
@@ -13,7 +13,7 @@ updated: 2026-12-26
 
 本版以标准调用链闭环为主线，规划独立 Tracing Starter，显式启用 Micrometer/OpenTelemetry 接入，覆盖 Web、Feign/Dubbo、异步上下文及日志关联，OTLP 导出独立启用。讨论依据见[版本级 Brainstorm](./brainstorm.md)，正式行为契约见[需求规格](./distributed-tracing/spec.md)。
 
-追踪主线已接入 MVC、异步任务、Feign、Dubbo 和 OTLP HTTP/protobuf。当前在 `feature/mimir_boot_2.5.0` 验收候选制品。版本号以[根 POM](../../../pom.xml)为准。各行为和验收入口见[详细设计](./distributed-tracing/design.md)与[实施计划](./distributed-tracing/plan.md)。
+追踪主线已接入 MVC、异步任务、Feign、Dubbo 和 OTLP HTTP/protobuf，原开发分支 `feature/mimir_boot_2.5.0` 已合入 `develop`/`main`。当前在 `develop` 继续维护候选制品并等待正式发布，版本号以[根 POM](../../../pom.xml)为准。各行为和验收入口见[详细设计](./distributed-tracing/design.md)与[实施计划](./distributed-tracing/plan.md)。
 
 ## 待办事项
 
@@ -43,35 +43,36 @@ updated: 2026-12-26
 
 ## 需求交付
 
-标准调用链已进入本地候选制品验收。
+标准调用链已完成本地候选制品实现与分阶段验证，等待远端 CI 与正式发布流程收尾。
 
 | 需求 | 路径 | 状态 | 简述 |
 |---|---|---|---|
-| none | none | none | none |
+| 标准调用链（`mimir-boot-starter-tracing`） | [distributed-tracing](./distributed-tracing/spec.md) | 本地已验证（未发布） | 新增可选追踪 Starter，覆盖 MVC 嵌入式 Tomcat、Feign、Dubbo、受管执行器与 OTLP HTTP/protobuf 导出 |
 
 ## 独立交付
 
+本轮除下方全仓审查加固外，无其他独立发布交付项；以下记录当前工作区待提交的工程与运行时缺陷修复。
+
 | 日期 | 类型 | 描述 | Commit | 状态 |
 |---|---|---|---|---|
-| none | none | none | none | none |
+| 2026-12-26 | fix | 删除 `SqlTextMasker` 中被 `=` 遮蔽的 `=>` 死分支 | 已合入 `develop`/`main`（基线 `ba857a1d` 之前） | 本地已验证（未发布） |
+| 2026-12-29 | fix | 全仓审查批量修复（BOM 家族对齐、PMD XPath 规则补强、各 Starter 安全与并发缺陷修复、CI/Release 凭据与脚本加固及文档同步） | 待提交（基于 `ba857a1d` 本地工作区） | 本地已验证（未发布） |
 
 ## 风险接受
 
-| 交付项 | 状态 | Accepted By | Accepted At | 遗留风险 |
-|---|---|---|---|---|
-| none | none | none | none | none |
+本版本当前无新增风险接受记录；既有长期兼容例外与验证缺口继续由[技术债台账](../tech-debt-tracker.md)维护。
 
 ## 最终验证摘要
 
 本地分阶段验证覆盖了真实 MVC 异步派发、Feign 实际传输与 Dubbo 双提供端故障切换、任务上下文恢复和回环 OTLP。双 JVM 候选制品探针向同一采集端发送了 Feign 和异步 Dubbo 两条链路，每条链路分别覆盖成功、失败和未采样。解码确认四条已采样链路各有三个 Span，未采样链路无 Span，父子关系、错误状态与服务身份符合预期。
 
-- 仓库完整门禁中，文档、发布模型、发布契约、隔离发布消费者和签名检查通过。修正 Dubbo 测试的 Spotless 格式后，重跑 `bash scripts/engineering.sh java`，全仓测试、覆盖率和 PMD/CPD 报告核验通过。
+- 仓库完整门禁中，文档、发布模型、发布契约、隔离发布消费者、签名和 Java 构建/测试/覆盖率/PMD/CPD 报告核验均已在当前本地工作区复验通过。
 - 本地接收端验证了 OTLP 报文解码、地址编码保留、慢响应下的发送时限，以及重复关闭时的发送次数。真实 Tomcat 入口验收覆盖 Callable/DeferredResult 异常和超时、ERROR 重派发、客户端断开和请求身份恢复。
-- 当前验证对应本地候选版本 `2.4.1-SNAPSHOT`，远程 CI 和发布后验收待执行。
+- 当前验证对应本地候选版本 `2.4.1-SNAPSHOT`，远程 CI、SonarCloud 分析与正式发布后的消费者验证待执行。
 
 | 交付项 | 状态 | 验证命令及结果 | 遗留风险 | 风险接受 |
 |---|---|---|---|---|
-| none | none | none | none | none |
+| 标准调用链（T1–T5）与全仓审查修复 | 本地已验证（未发布） | 分阶段模块 `verify`、双 JVM 候选探针与 `bash scripts/engineering.sh quality --mode full --source worktree`（当前工作区全部必需阶段通过，`sonar` 为 `not_applicable`） | 远程 CI、SonarCloud 与发布后消费者验证待执行 | 无 |
 
 ## 遗留债务
 

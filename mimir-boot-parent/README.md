@@ -102,7 +102,7 @@ Parent 内置 `jdk-annotation-processing` profile：Maven 运行在 JDK 21 及�
   - 文件末尾自动换行
 
 - **mimir-boot-code-quality**：独立的 PMD/CPD 入口，复用官方 Maven PMD Plugin 3.28.0
-  - 在 `verify` 检查 main 源码，规则来自同名资源 jar
+  - 在 `verify` 检查主源码与测试源码，规则来自同名资源 jar
   - PMD 检查 Javadoc、命名与常见坏味道，CPD 检查重复代码
   - 报告位于 `target/mimir-quality/`，与下游自己的官方插件隔离
 
@@ -124,7 +124,7 @@ Parent 内置 `jdk-annotation-processing` profile：Maven 运行在 JDK 21 及�
 
 ### 插件版本覆盖
 
-Parent 按 Maven 3.8 的消费者基线选择插件版本。仓库的 Wrapper 升级只改变本仓库的构建环境。根 POM 和 Parent 可分别管理 Source、Flatten 和 Sonar 插件版本。升级 Parent 时需用 Maven 3.8 验证继承发布 POM 的项目能执行 `clean verify`，并核对按需调用的插件所要求的最低 Maven 版本。
+Parent 按 Maven 3.8 的消费者基线选择插件版本。仓库的 Wrapper 升级只改变本仓库的构建环境。根 POM 和 Parent 可分别管理 Source、Flatten 和 Sonar 插件版本。升级 Parent 时需用 Maven 3.8 验证继承发布 POM 的项目能执行 `clean verify`，并核对按需调用的插件所要求的最低 Maven 版本（例如按需调用 `central-publishing-maven-plugin` 发布到 Maven Central 时要求 Maven ≥ 3.9.2）。
 
 Clean、Resources、Install 插件版本由 Parent 管理，会替换 Maven 自带的默认版本。需要其他版本时覆盖同名属性：
 
@@ -185,7 +185,7 @@ mvn clean verify -DskipTests -DskipITs
 mvn clean verify -Dmaven.test.skip=true
 ```
 
-`-DskipTests` 不跳过 IT 依赖 Parent 默认的 Failsafe 3.6.0；自行降级或改写 `maven.failsafe.plugin.version` 可能改变该边界，需要自行验证。
+`-DskipTests` 不跳过 IT 依赖 Parent 默认的 Failsafe 3.6.1；自行降级或改写 `maven.failsafe.plugin.version` 可能改变该边界，需要自行验证。
 
 ## 📦 Maven Profiles
 
@@ -211,7 +211,7 @@ mvn clean install -Pdev
 ```
 
 - ✅ 执行单元测试与集成测试
-- ❌ 不检查代码覆盖率与格式
+- ❌ 不检查代码覆盖率、格式及 PMD/CPD
 - 🚀 适合日常开发迭代
 
 ### 2. precheck
@@ -225,6 +225,7 @@ mvn clean verify -Pprecheck
 - ✅ 执行单元测试与集成测试
 - ✅ 检查代码覆盖率（指令覆盖率 ≥ 60%，分支覆盖率 ≥ 50%）
 - ✅ 执行 Spotless 格式检查
+- ✅ 执行 PMD/CPD 检查（默认只报告不阻断；本仓库内部模块单独开启严格阻断）
 
 ### 3. ci
 
@@ -234,7 +235,7 @@ mvn clean verify -Pprecheck
 mvn clean verify -Pci
 ```
 
-- ✅ precheck 的全部检查
+- ✅ precheck 的全部检查（含 PMD/CPD，默认只报告；本仓库内部模块单独开启严格阻断）
 - ✅ 检查依赖约束（Maven Enforcer）
 - ❌ 不签名
 - 任何检查失败（格式错误、测试失败、覆盖率不达标、Enforcer 拒绝）都会以非零退出码失败
@@ -362,7 +363,7 @@ mvn -Pci clean verify
 
 默认模式跳过检查。`precheck` 和 `ci` 执行并逐条输出违规，默认只报告；本仓库 Java 模块另外启用严格属性。下游可以分别开启阻断或关闭检查：
 
-启用 PMD 后，主源码使用 41 条生产规则，测试源码使用 8 条测试规则；CPD 分别比较主、测试源码，阈值均为 100 tokens。升级后已有测试也会纳入 PMD，仅关闭测试检查时，将 `test-pmd`、`test-cpd` execution 的 `phase` 分别设为 `none`。
+启用 PMD 后，主源码使用 51 条生产规则，测试源码使用 16 条测试规则；CPD 分别比较主、测试源码，阈值均为 100 tokens。升级后已有测试也会纳入 PMD，仅关闭测试检查时，将 `test-pmd`、`test-cpd` execution 的 `phase` 分别设为 `none`。
 
 ```bash
 mvn -Pprecheck verify
@@ -492,6 +493,8 @@ mvn clean deploy -Dmaven.deploy.skip=false \
 项目使用 `flatten-maven-plugin` 支持 `${revision}` 版本占位符，便于统一管理版本号。发布 Parent 时，flatten 会解析 Parent 版本与依赖管理，同时以 `extended_interpolate` 固定属性中的 `${project.version}` 引用，保留其余字面属性、`build`、`pluginManagement` 和全部 profiles（含 JDK 激活条件）。上述开关和插件版本属性在下游构建时才解析，发布时使用的生产者参数（如 `-Dgpg.skip=false`、`-Dmaven.test.skip=true`）不会写入下游默认值。新增引用型属性也可能在生产者侧固定，须在发布验证中核对。`mimir-boot-code-quality.version` 固定为发布 Parent 的版本；其覆盖仅限同一官方描述符来源版本。官方 PMD 实现版本固定为 `3.28.0`，`maven.pmd.plugin.version` 只记录配对版本，不是独立升级入口。跨来源升级须升级 Parent 和整套质量组件。下游项目可在自己的 `<properties>` 中覆盖 `java.version`、其他插件版本属性、`jacoco.instruction.minimum` 和 `jacoco.branch.minimum` 以及上文各开关。
 
 发布根 POM 不保留属性，因此 Parent 单独声明 `spring.boot.version` 供 Spring Boot Maven Plugin 继承；升级 Spring Boot 基线时，需要同步修改根 POM 和 Parent 中的该属性。
+
+外部多模块项目若启用 `flatten-maven-plugin`，需注意 Parent 的 `pluginManagement` 仅提供默认插件版本与通用发布配置；若父模块使用了特殊的 `<pomElements>` 保留规则，子模块在各自 `pom.xml` 声明精简发布配置时应使用 `<configuration combine.self="override">`，避免意外合并父级保留项。
 
 在根 POM 中定义：
 

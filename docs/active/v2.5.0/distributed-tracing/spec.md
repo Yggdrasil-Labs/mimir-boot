@@ -9,6 +9,7 @@
 | 未引入 Starter，或已引入且两个开关均关闭 | 启动并执行旧请求 | 旧头、MDC、RPC Bridge 和用户既有观测继续按各自配置工作，Mimir 不接管或发送 |
 | 追踪开启、导出关闭，无 OTLP 依赖 | 启动并发起请求 | 可通过 ID 关联日志，Mimir 向采集端发送次数为 0 |
 | 追踪关闭、导出开启 | 启动应用 | 启动失败，显示两个开关的实际值和两种修复方式 |
+| 追踪开启，但 `management.tracing.enabled=false` | 启动应用 | 启动失败，指出两个开关冲突（`mimir.boot.tracing.enabled=true` 与 `management.tracing.enabled=false`） |
 | 只有 Boot 提供的 Tracer.NOOP，没有活动 provider | 开启追踪并处理允许观察的请求 | 使用一套真实管线，响应 trace ID 与入口 Span 一致。显式配置不可用的 ObservationRegistry.NOOP 时启动失败并指出冲突 Bean |
 | 导出关闭，地址配置有误 | 启动应用 | 跳过导出地址校验。导出开启后，地址错误的启动输出和异常链只提示配置键与修复方法，不含原值 |
 | 导出开启，缺少 exporter 或地址缺失、非法 | 启动应用 | 启动失败，分别给出缺少的 Maven 坐标或地址配置项 |
@@ -34,6 +35,7 @@ MVC 接管后，允许观察与按请求跳过观察两条路径共用 requestId
 |---|---|---|
 | 全局追踪开启，`mimir.boot.web.enabled=false` | 请求经过 MVC，再调用已启用的 RPC | Mimir 跳过 MVC 入口观察和两个响应 ID 头的写入。应用已有的 HTTP 观测继续按其配置运行，RPC 仍按 S4 工作 |
 | 全局追踪与 Mimir Web 均开启，MVC 部署缺少终态适配器 | 启动应用 | 启动失败，诊断标明实际容器、部署方式、两个开关及支持的嵌入式 Tomcat 方式。关闭全局追踪可沿用原有 Web，关闭 Mimir Web 可独立使用已启用的 RPC 追踪 |
+| 全局追踪与 Mimir Web 均开启，应用自行注册或通过代理映射了额外的 `ServerHttpObservationFilter` | 启动应用 | 启动失败，诊断列出冲突的 Filter/Bean 注册名，并提示移除冲突 Filter 以保留 Mimir 容器终态，或关闭 `mimir.boot.tracing.enabled` / `mimir.boot.web.enabled` |
 | MVC 接管已启用，Boot 配置明确禁用了实际入口观察名 | 启动应用 | 启动失败，指出生效的禁用项和入口观察名 |
 | 应用的 ObservationPredicate 按请求拒绝入口观察 | 分别访问被允许和被拒绝的路径 | 允许的请求遵循 S2/S3。被拒绝的请求正常执行业务，入口 SERVER 和入口指标均为零，Mimir 跳过 X-Trace-Id 写入并保留应用预设值，X-Request-Id 仍按 S2 回传 |
 | 应用自定义 HTTP 观察名或低基数标签 | 对同一请求比较接管前后的指标 | 指标名与约定的低基数标签一致，每个请求计数一次 |
@@ -79,6 +81,13 @@ MVC 接管后，允许观察与按请求跳过观察两条路径共用 requestId
 | 采集端可用且请求已采样 | 接收并解码 HTTP/protobuf 请求 | 收到预期的 trace、parent、span ID、角色、起止时间及结果。请求唯一标识和原始请求体不出现在默认导出字段中 |
 | 原生观测或 Mimir 记录带消息和堆栈的异常 | 经 Mimir 导出 | 采集端能识别失败状态和异常类型；Span 属性、状态描述、异常事件均不含异常消息或堆栈 |
 | 上游 tracestate、原生观测的 scope 元数据或 Link 中带请求标记 | 发起下游调用并解码完整 OTLP 请求 | 下游按 S2 收到合法 tracestate。导出报文中 Span 和 Link 的 trace_state 为空，scope 元数据为空，整包均无该标记，trace/span ID 和父子关系可重建 |
-| 采集端持续故障或响应缓慢 | 连续完成业务请求再关闭应用 | 业务线程不等待远端确认，导出排队有界，失败可诊断，关闭时等待有上限 |
+| 采集端持续故障或响应缓慢 | 连续完成业务请求再关闭应用 | 业务线程不等待远端确认；导出批处理有界队列（容量 2048、单批最多 512、调度间隔 5 秒、单次发送超时 5 秒）满时丢弃并限频诊断，关闭等待上限 10 秒 |
 
 首版 MVC 接管范围为 Boot 管理的嵌入式 Tomcat（验收基线 10.1.42）。其余范围为 Feign、Dubbo 以及设计中列出的执行器。WebFlux、Brave 双实现、gRPC 导出、业务步骤 Span API、指标告警和采集平台部署不在本次验收范围。生产与测试清理继续按[版本待办](../release.md#待办事项)独立规划。
+
+## 全局约束（Constraints）
+
+- **运行与验证基线**：Java 17、Spring Boot 3.3.13（嵌入式 Tomcat 10.1.42）、Micrometer Observation / Tracing 1.3.13、OpenTelemetry SDK 1.38.0。
+- **合法 `X-Request-Id` 格式**：首字符须为 ASCII 字母或数字，总长度 1–64，仅允许 `A–Z`、`a–z`、`0–9`、`.`、`_`、`-`（正则 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`）；不满足时视作非法并按 S2 回退或重新生成。
+- **导出资源预算与依据**：沿用 OpenTelemetry `BatchSpanProcessor` 标准有界配置（队列容量 `2048`、单批上限 `512`、调度间隔 `5s`），并将单次 HTTP 导出超时收敛为 `5s`、与 `SdkTracerProvider.close()` 的 `10s` 关闭等待上限对齐，确保采集端故障时业务线程不阻塞、停机等待有界。
+- **故障限频诊断周期**：OTLP 批处理队列满丢弃、导出发送失败及容器终态回调异常统一按 `1 分钟` 周期限频输出诊断日志，避免采集端或处理器持续异常时冲垮应用日志系统。

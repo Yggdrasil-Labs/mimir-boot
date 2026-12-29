@@ -1,5 +1,5 @@
 ---
-updated: 2026-09-20
+updated: 2026-12-29
 ---
 
 # 核心信条
@@ -35,7 +35,7 @@ updated: 2026-09-20
 例如本仓库的文档应围绕这些事实组织：
 
 - Maven 多模块
-- `parent` / `bom` / `common` / `starters` 的职责分工
+- `parent` / `bom` / `code-quality` / `common` / `starters` 的职责分工
 - Spring Boot Starter 交付模式
 - GitHub Actions 发布与质量门禁
 
@@ -75,6 +75,7 @@ updated: 2026-09-20
 
 - `parent` 只处理构建与工程规则
 - `bom` 只处理版本矩阵
+- `code-quality` 只承载 Java 静态检查规则资源与独立插件描述符
 - `common` 只处理通用规范与基础模型
 - `starter` 只处理一个明确的运行时能力中心
 

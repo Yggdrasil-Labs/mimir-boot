@@ -1,5 +1,5 @@
 ---
-updated: 2026-11-27
+updated: 2026-12-29
 ---
 
 # 技术债务追踪
@@ -31,7 +31,7 @@ updated: 2026-11-27
 | [TD-047](#td-047-nacos-消费者迁移) | Nacos 配置删除后的消费者迁移 | starter-nacos / 业务配置消费 | 高 | 待规划 | YoungerYang-Y | 2026-10-09 | [拆分与框架关闭记录](../archive/v2.3.0/runtime-debt-followup/plan.md#第九阶段td-039-框架关闭与消费者迁移拆分)；实际应用迁移范围待核实 |
 | [TD-048](#td-048-jdk-高版本构建回归) | JDK 21 及以上构建路径缺少持续回归 | parent / CI | 中 | 待规划 | YoungerYang-Y | 2026-10-31 | [Parent 构建契约计划](../archive/v2.4.0/parent-build/plan.md#t3源码与发布前隔离消费者验收) |
 | [TD-051](#td-051-既有公开类型包循环) | 既有公开类型导致的包循环 | exception / web / nacos / dubbo / feign | 低 | 兼容保留 | YoungerYang-Y | 2026-11-06 | [质量工具链计划](../archive/v2.4.0/code-quality-toolchain/plan.md#t5本仓库依赖方向测试) |
-| [TD-052](#td-052-v240-专项验收缺口) | v2.4.0 Log/MyBatis 专项验收缺口 | log / mybatis / 业务消费者 | 中 | 待规划 | ORPHAN | 2026-11-27 | [版本未闭环记录](../archive/v2.4.0/release.md#当前交付状态) |
+| [TD-052](#td-052-v240-专项验收缺口) | v2.4.0 Log/MyBatis 专项验收缺口 | log / mybatis / 业务消费者 | 中 | 待规划 | YoungerYang-Y | 2026-11-27 | [版本未闭环记录](../archive/v2.4.0/release.md#当前交付状态) |
 
 ## 债务明细
 
@@ -44,6 +44,7 @@ updated: 2026-11-27
 - **处置与验收**：完成旧入口迁移或废弃，并验证自定义 Bridge 异常、嵌套调用和异步调用后 MDC 均被恢复。
 - **规划进展（2026-10-25）**：v2.4.0 规划讨论中静态检查三个内部业务项目源码，仅 valhalla-project 经 Dubbo Starter 间接使用 RPC Core，未自定义 `RpcTracerBridge`，未调用旧 `extract()` 入口。用户确认在 v2.4.0 将该旧入口改标为 `@Deprecated(forRemoval = true)`，在 README 与升级说明中写明迁移方式，并计划在下一个主版本删除（D-75）；尚未实施，删除前仍需按上述验收条件验证。
 - **实施进展（2026-11-01）**：v2.4.0 已将上述四个旧入口标为 `@Deprecated(since = "2.2.1", forRemoval = true)`，README 补充同步/异步迁移示例；方法签名与行为不变，本条不关闭，下一个主版本删除仅为计划。
+- **月度复查（2026-12-29）**：结合 v2.5.0 标准调用链（PR #373）及全仓代码审查复核，新增的 `RpcTracingStrategy` / `RpcTraceCall` / `RpcTraceScope` 与旧 `RpcTracerBridge.extract()` 保持边界隔离，未引入新的旧入口调用；维持“兼容保留”，待下个主版本统一清理。
 - **目标版本**：待排期。
 - **复查条件**：RPC Trace API 迁移、废弃或相关生命周期调整时，核对公开旧入口和自定义 Bridge 的剩余风险。
 
@@ -68,6 +69,7 @@ updated: 2026-11-27
 - **处置与验收**：提供迁移路径和废弃周期；删除或隔离旧入口后，验证正常、异常和清理回调顺序。
 - **规划进展（2026-10-25）**：v2.4.0 规划讨论中静态检查三个内部业务项目源码，未发现自定义 `RpcHook` 或对 `RpcHookChain` 旧 `before`、`after`、`onError`、`cleanup` 的直接调用。用户确认在 v2.4.0 将这些旧入口改标为 `@Deprecated(forRemoval = true)`，在 README 与升级说明中写明迁移到 `open`/`openAsync` 调用级 invocation 的方式，并计划在下一个主版本删除（D-75）；尚未实施，删除前仍需按上述验收条件验证。
 - **实施进展（2026-11-01）**：v2.4.0 已将上述四个旧入口标为 `@Deprecated(since = "2.2.1", forRemoval = true)`，README 补充同步/异步迁移示例；方法签名与行为不变，本条不关闭，下一个主版本删除仅为计划。
+- **月度复查（2026-12-29）**：结合 PR #373 与全仓审查复核，`RpcHookLifecycle.completeFailure` 补齐了 `primaryError` 非空防线，新追踪路径仍严格经调用级 invocation 运行，未扩大旧直调 API 使用面；维持“兼容保留”。
 - **目标版本**：待排期。
 - **复查条件**：RPC Hook API 迁移、废弃或回调生命周期调整时，核对旧直调入口的迁移进度。
 
@@ -126,10 +128,11 @@ updated: 2026-11-27
 
 - **来源与范围**：2026-11-27 归档 v2.4.0 时，从[版本记录](../archive/v2.4.0/release.md#当前交付状态)承接仍未闭环的专项验证；已有本地框架测试与正式发布证据保持原意。
 - **现状与风险**：Log D-101 修订后真实业务消费者启动、MVC 默认执行器专项未有验收记录；MyBatis 缺真实 SQL 到 Log 容器/服务器新预设联调、慢 SQL 吞吐及 P95/P99 基准、真实 MySQL/PostgreSQL 方言验收。H2、独立 Logger 捕获、发布制品可用均不替代这些证据；本项是验证缺口，不声称已发现运行缺陷或已接受风险。
-- **Owner**：ORPHAN；尚未指定专项验收负责人，按维护规则在 30 天内分配或明确后续处置。
-- **处置与验收条件**：指定负责人后，在实际消费者核对预设启动与 MVC 执行器 MDC；保留 SQL 经两种预设的完整输出链路记录；提供慢 SQL 开关对照吞吐、P95/P99 环境与结果；在真实 MySQL/PostgreSQL 执行分页方言正反例。逐项登记实际执行结果，缺失项保持未验收，不用归档或风险接受替代。
+- **Owner**：YoungerYang-Y（2026-12-29 月度复查时由维护者指派，消除超期 `ORPHAN` 状态）。
+- **月度复查（2026-12-29）**：PR #373 未改动 Log 预设或慢 SQL/分页方言行为；本次全仓修复补强了 `KeyValueMasker` / `SqlTextMasker` / `SensitiveDataPattern` 边界，但不替代真实业务消费者启动、Log 预设联调、慢 SQL 基准和真实 MySQL/PostgreSQL 分页验收。状态保持“待规划”，后续按业务消费者升级排期逐项补齐证据。
+- **处置与验收条件**：由负责人（YoungerYang-Y）在实际消费者核对预设启动与 MVC 执行器 MDC；保留 SQL 经两种预设的完整输出链路记录；提供慢 SQL 开关对照吞吐、P95/P99 环境与结果；在真实 MySQL/PostgreSQL 执行分页方言正反例。逐项登记实际执行结果，缺失项保持未验收，不用归档或风险接受替代。
 - **目标版本**：待排期。
-- **复查条件**：Log 预设、MDC 执行器、慢 SQL 拦截器、分页方言调整或消费者接入时；下次架构回顾确认负责人及排期。
+- **复查条件**：Log 预设、MDC 执行器、慢 SQL 拦截器、分页方言调整或消费者接入时；下次架构回顾确认排期与执行进展。
 
 ## 历史说明
 
