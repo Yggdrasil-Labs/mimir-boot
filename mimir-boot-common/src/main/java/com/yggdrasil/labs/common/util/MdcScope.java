@@ -110,7 +110,8 @@ public final class MdcScope implements AutoCloseable {
      * @param value1 第一个键的新值；为 {@code null} 时移除
      * @param key2 第二个 MDC 键名，不能为空
      * @param value2 第二个键的新值；为 {@code null} 时移除
-     * @throws IllegalArgumentException 任一键为 {@code null} 时抛出
+     * @throws IllegalStateException 当前作用域已关闭或为 {@link #noop()} 时抛出
+     * @throws IllegalArgumentException 任一键为 {@code null} 或未被当前作用域 {@link #capture(String...)} 捕获时抛出
      */
     public void set(String key1, String value1, String key2, String value2) {
         if (keys == null || closed.get()) {

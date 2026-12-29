@@ -15,7 +15,7 @@ import com.yggdrasil.labs.test.util.TestUtils;
  * <ul>
  *   <li>自动初始化 Mockito
  *   <li>自动清理测试环境
- *   <li>提供测试工具方法
+ *   <li>提供可重写的 setUp() 与 tearDown() 生命周期钩子
  * </ul>
  *
  * <p>使用示例：

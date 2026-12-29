@@ -24,11 +24,12 @@ Mimir Boot 测试 Starter，提供统一的测试依赖管理、测试工具类�
     <dependency>
         <groupId>io.github.yggdrasil-labs</groupId>
         <artifactId>mimir-boot-starter-test</artifactId>
-        <version>YOUR_RELEASE_VERSION</version>
         <scope>test</scope>
     </dependency>
 </dependencies>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 ### 2. 使用测试基类
 
@@ -184,11 +185,12 @@ class MyServiceTest {
 - `randomRequestId()`: 生成随机 requestId
 - `randomUserId()`: 生成随机 userId
 - `randomIp()`: 生成随机 IP 地址
+- `randomUri()` / `randomUri(path)` / `randomUserAgent()` / `randomHttpMethod()` / `randomQueryString()`: 生成 Web 测试数据
 - `setupMdc(traceId, userId, ip)`: 设置测试 MDC
 - `setupFullMdc(...)`: 设置完整 MDC
 - `clearMdc()`: 清理 MDC
 - `setupRandomMdc()`: 设置随机 MDC
-- `cleanupTestEnvironment()`: 清理测试环境
+- `cleanupTestEnvironment()`: 清理测试环境（含已挂载的 Logback `ListAppender`）
 
 #### AssertUtils
 
@@ -198,11 +200,11 @@ class MyServiceTest {
 - `assertContainsKey(map, key)`: 断言 Map 包含 key
 - `assertNotBlank(str)`: 断言字符串不为空
 - `assertEquals(expected, actual)`: 断言相等（处理 null）
-- `assertLogContains(...)` 等日志断言方法与 `LogTestUtils` 共用 Logback 事件模型，测试运行时同样需要具备可选依赖 Logback
+- `assertLogLevel`、`assertLogContains`、`assertLogStatus`、`assertLogSize` 等日志断言方法与 `LogTestUtils` 共用 Logback 事件模型，测试运行时同样需要具备可选依赖 Logback
 
 #### MockDataBuilder
 
-提供链式构建测试数据：
+提供链式构建测试数据（要求目标类型具备可反射调用的无参构造器），同时支持 `buildList(int)`、`buildList(int, Consumer<T>)`、`getInstance()` 以及静态 `testTimestamp()` / `testTimestamp(int)`：
 
 ```java
 MockDataBuilder.of(MyClass.class)
@@ -213,7 +215,7 @@ MockDataBuilder.of(MyClass.class)
 
 #### LogTestUtils
 
-提供基于 Logback `ListAppender` 的日志断言：`setupLogger`、`cleanupLogger(appender)`、`cleanupLogger(loggerName, appender)`、`cleanupAll`、`assertLogLevel`、`assertLogContains`、`assertLogStatus` 与 `getLogSize`。其中 `cleanupLogger(appender)` 可按 `setupLogger` 记录的原始 logger 名称直接清理，`TestUtils.cleanupTestEnvironment()`（含 `BaseUnitTest` / `BaseIntegrationTest` / `BaseWebTest` 的自动清理）也会在 Logback 可用时一并清理通过 `setupLogger` 挂载的 appender。使用这些方法时，测试运行时需要具备 Logback；该依赖在 Starter 中标记为可选依赖。
+提供基于 Logback `ListAppender` 的日志断言：`setupLogger`、`cleanupLogger(appender)`、`cleanupLogger(loggerName, appender)`、`cleanupAll`、`assertLogLevel`、`assertLogContains`、`assertLogStatus`、`getLogEvent` 与 `getLogSize`。`setupLogger` 会临时将目标 logger 设为 `TRACE` 且 `additive=false`，在 `cleanupLogger`/`cleanupAll` 卸载该 logger 的最后一个捕获器时自动恢复原日志级别与 `additive` 状态；`cleanupLogger(appender)` 可按 `setupLogger` 记录的原始 logger 名称直接清理，`TestUtils.cleanupTestEnvironment()`（含 `BaseUnitTest` / `BaseIntegrationTest` / `BaseWebTest` 的自动清理）也会在 Logback 可用时一并清理通过 `setupLogger` 挂载的 appender。使用这些方法时，测试运行时需要具备 Logback；该依赖在 Starter 中标记为可选依赖。
 
 #### Servlet Mock 构建器
 
@@ -271,9 +273,9 @@ Web 测试基类，提供：
 
 简化 Spring Boot 测试配置：
 
-- 自动使用 `test` profile
-- 自动配置 Spring Boot 测试环境
-- 支持自定义配置
+- 自动激活 `test` profile（`@ActiveProfiles("test")`）
+- 自动配置 Spring Boot 测试环境，通过 `@AliasFor` 向 `@SpringBootTest` 透传生效属性：`classes`、`properties` 与 `webEnvironment`（默认 `SpringBootTest.WebEnvironment.MOCK`）
+- **兼容属性提示**：`useDefaultFilters` 与 `excludeAutoConfiguration` 已标为 `@Deprecated`，仅作 2.x 二进制与源码兼容保留，**在运行时不生效**；如需排除自动配置，请使用 `@ImportAutoConfiguration(exclude = ...)` 或 `properties = "spring.autoconfigure.exclude=..."`。同模块的 `TestAutoConfiguration` 亦为历史兼容保留的空配置类。
 
 ## 🔧 配置
 
@@ -327,13 +329,13 @@ BOM 后显式添加核心库，以普通 JUnit Jupiter 测试调用 `rule.check(
 </dependencies>
 ```
 
-BOM 托管核心库 1.5.1，传递依赖只有 `slf4j-api`，其有效版本由 BOM 管理。不引入
+BOM 统一托管核心库版本，传递依赖只有 `slf4j-api`，其有效版本由 BOM 管理。不引入
 `archunit-junit5`，避免额外引入与当前 Spring Boot 基线不同的 JUnit Platform 引擎。
 
 所有包参数都传**完整包名**，包括 `LayerSpec.layer(name, packageNames)` 中的包名；例如
 `com.acme.order.domain`。内部会包含它的全部子包，无需传 `..`、`*` 等 ArchUnit 包标识。
-参数缺失或无效会抛出 `IllegalArgumentException`，消息包含参数名；导入为空会抛出
-`IllegalStateException`。分层声明至少包含两层，执行时也必须实际导入至少两个有类的层。
+参数缺失、无效或不同层声明了相同/父子重叠包名会抛出 `IllegalArgumentException`，消息包含参数名；导入为空会抛出
+`IllegalStateException`。分层声明至少包含两层，执行时也必须实际导入至少两个有类的层。`MimirArchRules.noCycles(rootPackage)` 同时检查导入类中是否至少包含一个位于 `rootPackage` 下的类，防止根包拼写错误导致空匹配假通过。
 
 #### COLA 预设与多模块导入
 

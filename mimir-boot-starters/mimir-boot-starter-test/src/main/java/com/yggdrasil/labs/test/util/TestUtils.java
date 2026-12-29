@@ -216,7 +216,7 @@ public final class TestUtils {
 
     // ========== 测试环境清理 ==========
 
-    /** 清理测试环境（MDC、日志捕获器、ThreadLocal 等） */
+    /** 清理测试环境（MDC 上下文及通过 LogTestUtils 挂载的日志捕获器） */
     public static void cleanupTestEnvironment() {
         clearMdc();
         cleanupLogCapturersIfPresent();

@@ -103,12 +103,12 @@ public class PageRequest implements Serializable {
     /**
      * 验证并修正分页参数
      *
-     * <p>自动校验分页参数的有效性，如果参数无效则修正为默认值：
+     * <p>自动校验分页参数的有效性，非法值按以下规则修正：
      *
      * <ul>
-     *   <li>页码必须 >= 1，默认 1
-     *   <li>每页大小必须在 1 到 MAX_PAGE_SIZE 之间，默认 10
-     *   <li>排序方向必须是 ASC 或 DESC，默认 ASC
+     *   <li>页码必须 >= 1，否则修正为默认值 1
+     *   <li>每页大小必须在 1 到 MAX_PAGE_SIZE（1000）之间；小于 1 或为 null 时修正为默认值 10，超过上限时截断为 MAX_PAGE_SIZE
+     *   <li>排序方向必须是 ASC 或 DESC，否则修正为默认 ASC
      * </ul>
      */
     public void validateAndCorrect() {

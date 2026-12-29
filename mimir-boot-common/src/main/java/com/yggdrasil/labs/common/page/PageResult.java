@@ -47,10 +47,11 @@ public class PageResult<T extends Serializable> implements Serializable {
     /**
      * 构造方法
      *
-     * @param data 数据列表
-     * @param totalCount 总记录数
-     * @param pageIndex 页码
-     * @param pageSize 页大小
+     * @param data 数据列表（允许为 {@code null}）
+     * @param totalCount 总记录数（非 {@code null} 且 >= 0）
+     * @param pageIndex 页码（非 {@code null} 且 >= 1）
+     * @param pageSize 页大小（非 {@code null} 且 >= 1）
+     * @throws IllegalArgumentException 分页计数参数为 {@code null} 或超出合法范围时抛出
      */
     public PageResult(List<T> data, Long totalCount, Long pageIndex, Long pageSize) {
         validatePageParameters(totalCount, pageIndex, pageSize);
@@ -77,12 +78,13 @@ public class PageResult<T extends Serializable> implements Serializable {
     /**
      * 创建分页结果
      *
-     * @param data 数据列表
-     * @param totalCount 总记录数
-     * @param pageIndex 页码
-     * @param pageSize 页大小
+     * @param data 数据列表（允许为 {@code null}）
+     * @param totalCount 总记录数（非 {@code null} 且 >= 0）
+     * @param pageIndex 页码（非 {@code null} 且 >= 1）
+     * @param pageSize 页大小（非 {@code null} 且 >= 1）
      * @param <T> 数据类型
      * @return 分页结果
+     * @throws IllegalArgumentException 分页计数参数为 {@code null} 或超出合法范围时抛出
      */
     public static <T extends Serializable> PageResult<T> of(
             List<T> data, Long totalCount, Long pageIndex, Long pageSize) {
@@ -92,10 +94,11 @@ public class PageResult<T extends Serializable> implements Serializable {
     /**
      * 创建空分页结果
      *
-     * @param pageIndex 页码
-     * @param pageSize 页大小
+     * @param pageIndex 页码（非 {@code null} 且 >= 1）
+     * @param pageSize 页大小（非 {@code null} 且 >= 1）
      * @param <T> 数据类型
      * @return 空分页结果
+     * @throws IllegalArgumentException 页码或页大小为 {@code null} 或小于 1 时抛出
      */
     public static <T extends Serializable> PageResult<T> empty(Long pageIndex, Long pageSize) {
         return new PageResult<>(List.of(), 0L, pageIndex, pageSize);
@@ -104,9 +107,10 @@ public class PageResult<T extends Serializable> implements Serializable {
     /**
      * 从分页请求创建空分页结果
      *
-     * @param pageRequest 分页请求
+     * @param pageRequest 分页请求（非 {@code null}）
      * @param <T> 数据类型
      * @return 空分页结果
+     * @throws IllegalArgumentException {@code pageRequest} 为 {@code null} 或其页码/页大小无效时抛出
      */
     public static <T extends Serializable> PageResult<T> empty(PageRequest pageRequest) {
         if (pageRequest == null) {

@@ -133,6 +133,7 @@ PageRequest sortedRequest = PageRequest.of(1L, 10L, "createTime", "DESC");
 
 - 无参构造设置有效默认值；setter 写入后立即校正，直接 getter 和 `PageQuery.toPageRequest()` 可读取已校正的值。与旧行为相比，非法输入不再原样保留到显式校验时。
 - `validateAndCorrect()` 仍可显式调用，`getOffset()` 仍再次校验并在乘法溢出时抛出 `IllegalArgumentException`。反射直接写字段、自定义 Jackson 字段访问和历史 Java 序列化数据不属于 setter 绑定保证范围，读取后应显式校验。
+- **排序字段安全边界**：`validateAndCorrect()` 仅校正 `pageIndex`、`pageSize` 与 `orderDirection`，**不会**对 `orderBy` 执行列名白名单过滤或转义。持久层在将 `orderBy` 映射为 SQL 排序子句前，必须先通过业务侧允许列白名单校验，严禁直接拼接用户输入。
 
 - **PageResult** - 分页结果
 
@@ -158,6 +159,8 @@ PageResult<User> result = PageResult.of(users, totalCount, pageIndex, pageSize);
 - `PageResult.empty(pageIndex, pageSize)` - 创建空分页结果
 - `PageResult.empty(PageRequest)` - 从分页请求创建空分页结果
 - `pageResult.map(mapper)` - 逐条映射为新的分页结果（v2.4.0）
+
+**参数校验边界**：`new PageResult<>(...)`、`PageResult.of(...)` 与 `PageResult.empty(pageIndex, pageSize)` 要求 `totalCount`、`pageIndex`、`pageSize` 均非 `null` 且满足 `totalCount >= 0`、`pageIndex >= 1`、`pageSize >= 1`（`data` 允许为 `null`）；`PageResult.empty(PageRequest)` 额外要求 `pageRequest` 非 `null`。违反任一条件时抛出 `IllegalArgumentException`。
 
 **逐条映射（`map`）：**
 
@@ -309,9 +312,10 @@ public class UserVO extends BaseVO {
 <dependency>
     <groupId>io.github.yggdrasil-labs</groupId>
     <artifactId>mimir-boot-common</artifactId>
-    <version>YOUR_RELEASE_VERSION</version>
 </dependency>
 ```
+
+已继承 `mimir-boot-parent` 或导入 `mimir-boot-bom` 时无需指定 `<version>`；单独引入时请补充实际发布版本号。
 
 ### 2. 使用示例
 

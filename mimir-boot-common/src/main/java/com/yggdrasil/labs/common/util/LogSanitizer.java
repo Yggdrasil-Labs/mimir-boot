@@ -36,7 +36,15 @@ public final class LogSanitizer {
         return inputs.stream().map(LogSanitizer::sanitize).toList();
     }
 
-    /** 将控制字符转义为可见文本，例如换行符转义为 "\\n"。适合访问日志等场景。 */
+    /**
+     * 将控制字符转义或清理为安全文本，适合访问日志等场景。
+     *
+     * <p>将 {@code \n}、{@code \r}、{@code \t} 转义为可见文本，移除其余不可见控制字符（含 ASCII DEL、C1 控制符与 Unicode
+     * 行/段分隔符），并调用 {@link String#trim()} 去除首尾空白。
+     *
+     * @param input 原始输入
+     * @return 清理后的字符串；输入为 {@code null} 时返回 {@code null}
+     */
     public static String escapeControls(String input) {
         if (input == null) {
             return null;

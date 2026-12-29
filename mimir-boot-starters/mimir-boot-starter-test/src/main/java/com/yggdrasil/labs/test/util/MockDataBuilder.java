@@ -84,7 +84,8 @@ public class MockDataBuilder<T> {
      * 构建列表，支持为每个实例自定义配置
      *
      * @param count 数量
-     * @param customizer 每个实例的自定义配置器（可以为 null，表示复制当前实例的配置）
+     * @param customizer 每个实例的自定义配置器（为 {@code null} 时复制当前实例通过 {@link #with(Consumer)} 设置的字段值；非
+     *     {@code null} 时直接对新建空实例执行 {@code customizer}，不复制此前通过 {@code with(...)} 设置的属性值）
      * @return 实例列表
      */
     public List<T> buildList(int count, Consumer<T> customizer) {
