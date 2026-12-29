@@ -90,7 +90,7 @@ jobs:
       contents: read
     steps:
       - name: Bootstrap release helpers
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # 发布辅助脚本固定取自受信任的 main，不执行触发运行携带的 fork 代码。
           ref: main
@@ -110,7 +110,7 @@ jobs:
           fi
 
       - name: Checkout release commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_sha || needs.check-release-pr-merged.outputs.merge_commit_sha }}

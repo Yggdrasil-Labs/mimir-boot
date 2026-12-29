@@ -49,7 +49,7 @@ jobs:
     steps:
       # 本地复合 Action 在检出后才可被 GitHub Actions 解析。
       - name: Bootstrap local Action
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/checkout-setup
         with:
@@ -91,7 +91,7 @@ jobs:
     steps:
       # 本地复合 Action 在检出后才可被 GitHub Actions 解析。
       - name: Bootstrap local Action
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/checkout-setup
         with:
@@ -137,7 +137,7 @@ jobs:
     steps:
       # 本地复合 Action 在检出后才可被 GitHub Actions 解析。
       - name: Bootstrap local Action
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/checkout-setup
         with:
@@ -194,7 +194,7 @@ jobs:
     steps:
       # 本地复合 Action 在检出后才可被 GitHub Actions 解析。
       - name: Bootstrap local Action
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/checkout-setup
         with:
@@ -370,7 +370,7 @@ jobs:
     steps:
       # 手动补偿旧 tag 时从默认分支取得新工具；自动发布则固定使用触发该发布的 tag。
       - name: Checkout public verification helper
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.repository.default_branch || github.ref }}
 
@@ -426,7 +426,7 @@ jobs:
       contents: write
     steps:
       - name: Bootstrap release helpers
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
 
@@ -434,7 +434,7 @@ jobs:
         run: cp .github/scripts/release-version.sh "$RUNNER_TEMP/release-version.sh"
 
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # tag push: 使用 github.ref; 手动触发: 使用对应标签
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/v{0}', github.event.inputs.version) || github.ref }}
@@ -587,7 +587,7 @@ jobs:
       contents: write
     steps:
       - name: Bootstrap release helpers
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
 
@@ -604,7 +604,7 @@ jobs:
           fi
 
       - name: Checkout current main for development version reconciliation
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.RELEASE_TOKEN }}
           ref: ${{ github.event.repository.default_branch }}
