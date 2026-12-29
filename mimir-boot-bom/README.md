@@ -96,7 +96,7 @@ Mimir Boot 依赖版本统一管理（BOM - Bill of Materials），集中声明�
 | 测试 | `com.tngtech.archunit:archunit` | `mimir-boot-common`（test）、各 Starter（test）与 `mimir-boot-starter-test`（optional） |
 | 日志 | `net.logstash.logback:logstash-logback-encoder` | `mimir-boot-starter-log`（optional） |
 | RPC | `org.apache.dubbo:dubbo-spring-boot-starter` | `mimir-boot-starter-dubbo` |
-| 编译 | `org.projectlombok:lombok` | `mimir-boot-common`、多个 Starter（provided/optional） |
+| 编译 | `org.projectlombok:lombok` | `mimir-boot-common`、多个 Starter（optional） |
 | 日志 | `org.slf4j:slf4j-api` | `mimir-boot-common`（optional）、`mimir-boot-starter-test`、RPC 与 Tracing Starter |
 | 日志 | `org.slf4j:jcl-over-slf4j` | `mimir-boot-starter-log` |
 | 日志 | `org.slf4j:jul-to-slf4j` | `mimir-boot-starter-log` |
@@ -406,7 +406,7 @@ mvn versions:display-dependency-updates
 cat mimir-boot-bom/pom.xml
 ```
 
-或访问 [mimir-boot-bom/pom.xml](../mimir-boot-bom/pom.xml) 查看源码。
+或访问 [mimir-boot-bom/pom.xml](./pom.xml) 查看源码。
 
 ## 📝 版本更新
 

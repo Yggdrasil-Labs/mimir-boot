@@ -275,7 +275,7 @@
                 </plugins>
             </build>
         </profile>
-        <!-- CI Profile: 用于 CI/CD 环境，跳过 GPG 签名等操作 -->
+        <!-- CI Profile: 用于 CI/CD 环境，沿用全局 gpg.skip 签名开关 -->
         <profile>
             <id>ci</id>
             <build>
