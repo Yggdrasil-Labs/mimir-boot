@@ -76,8 +76,9 @@
       <property name="xpath">
         <value><![CDATA[
           //MethodCall[@MethodName = ('isEqualTo', 'isNotEqualTo', 'isSameAs', 'isNotSameAs')][
-            MethodCall[pmd-java:matchesSig('org.assertj.core.api.Assertions#assertThat(_)')]
-              /ArgumentList/VariableAccess/@Name = ArgumentList/VariableAccess/@Name
+            some $root in ./*[1]/descendant-or-self::MethodCall[pmd-java:matchesSig('org.assertj.core.api.Assertions#assertThat(_)')]
+            satisfies empty($root/ancestor::ArgumentList intersect ./*[1]/descendant-or-self::*)
+              and $root/ArgumentList/VariableAccess/@Name = ArgumentList/VariableAccess/@Name
           ]
         ]]></value>
       </property>
@@ -92,8 +93,9 @@
       <property name="xpath">
         <value><![CDATA[
           //MethodCall[@MethodName = ('isEqualTo', 'isNotEqualTo')][
-            MethodCall[pmd-java:matchesSig('org.assertj.core.api.Assertions#assertThat(_)')]
-              /ArgumentList/*[not(pmd-java:typeIsExactly('java.lang.Object'))]
+            some $root in ./*[1]/descendant-or-self::MethodCall[pmd-java:matchesSig('org.assertj.core.api.Assertions#assertThat(_)')]
+            satisfies empty($root/ancestor::ArgumentList intersect ./*[1]/descendant-or-self::*)
+              and exists($root/ArgumentList/*[not(pmd-java:typeIsExactly('java.lang.Object'))])
           ][ArgumentList/ConstructorCall/ClassType[pmd-java:typeIsExactly('java.lang.Object')]]
         ]]></value>
       </property>
@@ -108,7 +110,12 @@
       <property name="xpath">
         <value><![CDATA[
           //InfixExpression[@Operator = ('-', '+')][not(pmd-java:typeIsExactly('java.lang.String'))][
-            .//MethodCall[pmd-java:matchesSig('java.lang.System#currentTimeMillis()')]
+            some $call in .//MethodCall[pmd-java:matchesSig('java.lang.System#currentTimeMillis()')]
+            satisfies empty($call/ancestor::*[self::ArgumentList or self::LambdaExpression] intersect .//*)
+          ]
+          | //AssignmentExpression[@Operator = ('+=', '-=')][not(pmd-java:typeIsExactly('java.lang.String'))][
+            some $call in ./*[2]/descendant-or-self::MethodCall[pmd-java:matchesSig('java.lang.System#currentTimeMillis()')]
+            satisfies empty($call/ancestor::*[self::ArgumentList or self::LambdaExpression] intersect ./*[2]/descendant-or-self::*)
           ]
         ]]></value>
       </property>
