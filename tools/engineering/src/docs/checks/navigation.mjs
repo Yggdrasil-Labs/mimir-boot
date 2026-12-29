@@ -3,10 +3,22 @@ import { checkLinks, existingTarget } from './links.mjs';
 import { isNavigationExempt, isNavigationRoot } from '../policy.mjs';
 import { createCheck } from '../../quality/results.mjs';
 
-export async function checkNavigation({ root, files, policy }) {
+export async function checkNavigation({ root, files, policy, linkResult = null }) {
     const startedAt = performance.now();
-    const linkResult = await checkLinks({ root, files, policy });
-    const documents = linkResult.documents;
+    const resolvedLinkResult = linkResult || await checkLinks({ root, files, policy });
+    if (resolvedLinkResult.check?.status === 'error') {
+        return {
+            check: createCheck({
+                id: 'navigation',
+                status: 'error',
+                exitCode: 2,
+                reason: resolvedLinkResult.check.reason || 'Markdown 文件读取失败，无法验证文档导航',
+                durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+            }),
+            findings: [],
+        };
+    }
+    const documents = resolvedLinkResult.documents;
     const candidates = new Set(
         documents
             .filter((document) => !isNavigationExempt(document.path, policy))

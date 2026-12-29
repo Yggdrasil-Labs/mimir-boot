@@ -123,7 +123,7 @@ async function main(argv = process.argv.slice(2)) {
             '-B', '-s', settingsFile, '-f', path.join(projectDirectory, 'pom.xml'), 'deploy',
             '-Dmaven.test.skip=true', `-Dmaven.repo.local=${cacheDirectory}`, '-Dmaven.deploy.skip=false',
             '-Dgpg.skip=false', `-Dgpg.executable=${fixture}`, `-DaltDeploymentRepository=fixture::default::file://${failedRepositoryDirectory}`,
-        ], { cwd: projectDirectory, env: gpgEnv, label: 'signing-failure-fixture' });
+        ], { cwd: projectDirectory, env: { ...gpgEnv, MAVEN_SKIP_RC: '1', MAVEN_ARGS: '' }, label: 'signing-failure-fixture' });
         if (failedResult.exitCode === 0) fail('返回 7 的 GPG fixture 未阻断 deploy');
         if ((await listFiles(failedRepositoryDirectory)).length > 0) fail('失败签名 deploy 不得在隔离仓库留下半成功制品');
         const backfilled = await copyThirdPartyMavenCache(cacheDirectory, seedCacheDirectory, { repositoryId: 'maven-central', overwrite: false });
@@ -132,6 +132,13 @@ async function main(argv = process.argv.slice(2)) {
         process.stdout.write(`发布签名验证通过：${artifacts.length} 个制品及附属制品均由临时密钥签名，失败 fixture 已阻断部署。\n`);
     } finally {
         process.umask(previousUmask);
+        for (const home of [gpgHome, verifyHome]) {
+            await runCommand('gpgconf', ['--homedir', home, '--kill', 'all'], {
+                cwd: projectDirectory,
+                label: 'gpgconf-kill',
+                timeoutMs: 5000,
+            }).catch(() => null);
+        }
         if (!completed && !externalLogsDirectory) process.stderr.write(`发布签名失败日志：${logsDirectory}\n`);
         if (completed && !externalLogsDirectory) await removeDirectory(logsDirectory);
         await removeDirectory(workDirectory);
@@ -140,4 +147,4 @@ async function main(argv = process.argv.slice(2)) {
 
 if (isMainModule(import.meta.url)) finishMain(main());
 
-export { main, parseArgs, runMaven };
+export { runMaven };

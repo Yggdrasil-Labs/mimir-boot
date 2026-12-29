@@ -40,8 +40,16 @@ if [[ "$list" == true ]]; then
   exec bash "$project_root/scripts/lib/engineering-tool.sh" src/quality/runner.mjs --mode "$mode" --source worktree --list
 fi
 
+auto_cleanup_run_dir=false
+run_passed=false
+child_pid=''
 if [[ -z "$report" ]]; then
-  run_directory="${MIMIR_QUALITY_RUN_DIRECTORY:-$(mktemp -d "${TMPDIR:-/tmp}/mimir-quality-run.XXXXXX")}"
+  if [[ -z "${MIMIR_QUALITY_RUN_DIRECTORY:-}" ]]; then
+    auto_cleanup_run_dir=true
+    run_directory="$(mktemp -d "${TMPDIR:-/tmp}/mimir-quality-run.XXXXXX")"
+  else
+    run_directory="$MIMIR_QUALITY_RUN_DIRECTORY"
+  fi
   report="$run_directory/quality-report.json"
 else
   mkdir -p "$(dirname "$report")"
@@ -49,11 +57,19 @@ else
 fi
 report="$(realpath -m -- "$report")"
 run_directory="$(realpath -m -- "$run_directory")"
+if [[ "$auto_cleanup_run_dir" == true ]]; then
+  cleanup_run_directory() {
+    if [[ "$run_passed" == true ]]; then
+      rm -rf -- "$run_directory"
+    fi
+  }
+  trap cleanup_run_directory EXIT
+fi
 # 完整验收包含 clean；不能将运行清单和日志放到会被本次构建清空的目录。
 case "$report:$run_directory" in *"$project_root/target/"*|*"$project_root/"*"/target/"*) fail '报告必须位于构建 target 目录之外' ;; esac
 mkdir -p "$run_directory/logs"
 if [[ -z "$manifest" ]]; then
-  exec 8>"$report.lock"
+  { exec 8<>"$report.lock"; } 2>/dev/null || fail "无法打开报告锁文件：$report.lock"
   flock -n 8 || fail '报告路径正在被另一检查使用'
 fi
 rm -f -- "$report"
@@ -81,7 +97,14 @@ if [[ "$source_kind" != worktree ]]; then
   quality_snapshot_run "$project_root" "$mode" "$source_kind" "$commit" "$comparison_base" "$report" "$run_directory"
   result=$?
   set -e
-  if [[ "$result" != 0 && ! -f "$report" ]]; then bootstrap_error snapshot; fi
+  if [[ "$result" == 0 ]]; then
+    run_passed=true
+    exit 0
+  fi
+  if [[ ! -f "$report" ]]; then bootstrap_error snapshot; fi
+  if [[ "$auto_cleanup_run_dir" == true ]]; then
+    echo "质量检查未通过，诊断报告已保留：$report" >&2
+  fi
   exit "$result"
 fi
 
@@ -123,9 +146,39 @@ if ! bash "$project_root/scripts/lib/engineering-tool.sh" "$tool_operation" > "$
   fi
   exit 2
 fi
-echo "质量检查报告：$report"
-exec bash "$project_root/scripts/lib/engineering-tool.sh" src/quality/runner.mjs \
-  --mode "$mode" --source "$effective_source" --root "$project_root" \
-  --commit "$effective_commit" --tree "$effective_tree" --changed-files "$changed_file" \
-  --report "$report" --report-directory "$run_directory" \
-  --bootstrap-log "$run_directory/logs/engineering-bootstrap.log" --bootstrap-duration "$(( (SECONDS - bootstrap_started) * 1000 ))"
+if [[ "$auto_cleanup_run_dir" == true ]]; then
+  forward_signal() {
+    if [[ -n "$child_pid" ]]; then
+      kill -TERM "$child_pid" 2>/dev/null || true
+      wait "$child_pid" 2>/dev/null || true
+    fi
+    echo "质量检查已中断，诊断报告目录已保留：$run_directory" >&2
+    exit 2
+  }
+  trap forward_signal INT TERM
+  set +e
+  bash "$project_root/scripts/lib/engineering-tool.sh" src/quality/runner.mjs \
+    --mode "$mode" --source "$effective_source" --root "$project_root" \
+    --commit "$effective_commit" --tree "$effective_tree" --changed-files "$changed_file" \
+    --report "$report" --report-directory "$run_directory" \
+    --bootstrap-log "$run_directory/logs/engineering-bootstrap.log" --bootstrap-duration "$(( (SECONDS - bootstrap_started) * 1000 ))" &
+  child_pid=$!
+  wait "$child_pid"
+  runner_status=$?
+  child_pid=''
+  trap - INT TERM
+  set -e
+  if [[ "$runner_status" == 0 ]]; then
+    run_passed=true
+    exit 0
+  fi
+  echo "质量检查未通过，诊断报告已保留：$report" >&2
+  exit "$runner_status"
+else
+  echo "质量检查报告：$report"
+  exec bash "$project_root/scripts/lib/engineering-tool.sh" src/quality/runner.mjs \
+    --mode "$mode" --source "$effective_source" --root "$project_root" \
+    --commit "$effective_commit" --tree "$effective_tree" --changed-files "$changed_file" \
+    --report "$report" --report-directory "$run_directory" \
+    --bootstrap-log "$run_directory/logs/engineering-bootstrap.log" --bootstrap-duration "$(( (SECONDS - bootstrap_started) * 1000 ))"
+fi

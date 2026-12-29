@@ -23,7 +23,7 @@ concurrency:
   queue: max
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   check-release-pr-merged:
@@ -87,7 +87,7 @@ jobs:
       (github.event.workflow_run.head_repository.full_name == github.repository &&
       needs.check-release-pr-merged.outputs.is_release_pr == 'true'))
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Bootstrap release helpers
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -112,10 +112,10 @@ jobs:
       - name: Checkout release commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_sha || needs.check-release-pr-merged.outputs.merge_commit_sha }}
           fetch-depth: 0
           fetch-tags: true
-          persist-credentials: false
 
       - name: Resolve release version
         id: get_version
@@ -151,7 +151,6 @@ jobs:
           TAG_NAME: ${{ steps.get_version.outputs.tag_name }}
           VERSION: ${{ steps.get_version.outputs.version }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/release-version.sh"
@@ -179,4 +178,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG_NAME" -m "Release $VERSION" "$COMMIT_SHA"
-          git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG_NAME"
+          git push origin "refs/tags/$TAG_NAME"

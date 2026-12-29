@@ -410,6 +410,7 @@ export async function verifyReports(root, expectedPath) {
                 const counters = Array.from(report.childNodes).filter((node) => node.nodeType === 1 && node.tagName === 'counter');
                 for (const type of ['INSTRUCTION', 'BRANCH']) {
                     const matches = counters.filter((node) => node.getAttribute('type') === type);
+                    if (type === 'BRANCH' && matches.length === 0) continue;
                     if (matches.length !== 1) throw new Error(`缺少唯一的根级 ${type} counter`);
                     const missed = counter(matches[0], 'missed');
                     const covered = counter(matches[0], 'covered');

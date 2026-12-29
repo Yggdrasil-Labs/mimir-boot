@@ -12,7 +12,6 @@
     <name>Mimir Boot Code Quality</name>
     <description>Mimir Boot Java 质量规则与隔离的 Maven PMD 插件入口，不含 Java 类及运行时依赖</description>
     <properties>
-        <maven.deploy.skip>false</maven.deploy.skip>
         <!-- 必须与 Parent 的官方实现版本一同升级，摘要固定官方描述符内容。 -->
         <pmd.upstream.version>3.28.0</pmd.upstream.version>
         <pmd.descriptor.sha256>c6e78de09f5dcc43ec8785076c1149443351d73417cce677395b2980f59def28</pmd.descriptor.sha256>

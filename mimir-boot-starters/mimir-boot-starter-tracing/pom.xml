@@ -19,7 +19,6 @@
         <pmd.failOnViolation>true</pmd.failOnViolation>
         <cpd.failOnViolation>true</cpd.failOnViolation>
         <pmd.skipPmdError>false</pmd.skipPmdError>
-        <maven.deploy.skip>false</maven.deploy.skip>
     </properties>
 
     <build>

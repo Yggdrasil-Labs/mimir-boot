@@ -414,7 +414,12 @@ async function main() {
         const failureMaven = [mvnw, '-B', '-s', settingsFile, '-f', path.join(failureConsumerDirectory, 'pom.xml'), `-Dmaven.repo.local=${failureConsumerCacheDirectory}`];
         await runConsumerMaven('failure-online-resolve', [...failureMaven, 'dependency:resolve', `-DoutputFile=${path.join(failureConsumerDirectory, 'target/online-dependency-resolve.txt')}`], logsDirectory);
         await assertFixtureMimirRepositoryMarkers(failureConsumerCacheDirectory, ['mimir-boot-parent', 'mimir-boot'], repositoryDirectory);
-        const failureResult = await runCommand(failureMaven[0], [...failureMaven.slice(1), 'clean', 'verify'], { cwd: projectRoot, logPath: path.join(logsDirectory, 'failure-consumer-clean-verify.log'), label: 'failure-consumer-clean-verify' });
+        const failureResult = await runCommand(failureMaven[0], [...failureMaven.slice(1), 'clean', 'verify'], {
+            cwd: projectRoot,
+            env: { MAVEN_SKIP_RC: '1', MAVEN_ARGS: '' },
+            logPath: path.join(logsDirectory, 'failure-consumer-clean-verify.log'),
+            label: 'failure-consumer-clean-verify',
+        });
         if (failureResult.exitCode === 0) fail('故意失败的 AlwaysFailIT 未使 failure consumer 的 verify 失败');
         const failureReport = path.join(failureConsumerDirectory, 'target/failsafe-reports/TEST-io.github.yggdrasil.labs.fixture.AlwaysFailIT.xml');
         if (!(await nonEmptyFile(failureReport))) fail('failure consumer 缺少 AlwaysFailIT Failsafe 报告');
@@ -435,8 +440,4 @@ if (isMainModule(import.meta.url)) finishMain(main());
 export {
     backfillMavenCache,
     finalizeConsumer,
-    assertCompactPom,
-    assertParentFailsafe,
-    parsePom,
-    readPomProperty,
 };

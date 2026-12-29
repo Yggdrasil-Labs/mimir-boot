@@ -51,9 +51,33 @@ updates:
       # 消息队列
       - dependency-name: "org.apache.rocketmq:rocketmq-spring-boot-starter"
         update-types: ["version-update:semver-major"]
-      # Maven 插件
+      # RPC、分布式锁与 OkHttp（主版本升级需单独评估兼容性）
+      - dependency-name: "org.apache.dubbo:dubbo"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.apache.dubbo:dubbo-spring-boot-starter"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.apache.curator:curator-framework"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.apache.curator:curator-recipes"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.squareup.okhttp3:okhttp-bom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.squareup.okhttp3:okhttp"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.squareup.okhttp3:okhttp-jvm"
+        update-types: ["version-update:semver-major"]
+      # Maven 插件：maven-pmd-plugin 与描述符 SHA-256 硬绑定需人工成套升级；
+      # flatten / source / sonar 在公开 Parent 保持下游 Maven 3.8 兼容，不自动跨 minor 升级
       - dependency-name: "org.apache.maven.plugins:maven-compiler-plugin"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "org.apache.maven.plugins:maven-pmd-plugin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "org.codehaus.mojo:flatten-maven-plugin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.apache.maven.plugins:maven-source-plugin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.sonarsource.scanner.maven:sonar-maven-plugin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     # 允许的更新类型
     allow:
       - dependency-type: "direct"
@@ -107,10 +131,17 @@ updates:
         patterns:
           - "com.xuxueli:*"
         update-types: ["minor", "patch"]
-      # 分布式缓存
+      # 分布式缓存与协调/RPC/网络/日志
       caching:
         patterns:
           - "com.alicp.jetcache:*"
+        update-types: ["minor", "patch"]
+      rpc-network-logging:
+        patterns:
+          - "org.apache.dubbo:*"
+          - "org.apache.curator:*"
+          - "com.squareup.okhttp3:*"
+          - "org.slf4j:*"
         update-types: ["minor", "patch"]
       # Maven 插件
       maven-plugins:
@@ -152,9 +183,11 @@ updates:
           - "*"
         update-types: ["minor", "patch"]
 
-  # GitHub Actions 更新
+  # GitHub Actions 更新（覆盖主工作流与本地复合 Action）
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/checkout-setup"
     schedule:
       interval: "weekly"
       day: "monday"

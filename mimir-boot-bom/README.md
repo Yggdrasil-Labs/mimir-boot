@@ -81,32 +81,39 @@ Mimir Boot 依赖版本统一管理（BOM - Bill of Materials），集中声明�
   覆盖了该消费模块。
 - **仅管理**：该坐标仍由 BOM 声明，但当前 Reactor 没有对该坐标的直接消费，或没有对应运行验证。
 
-### 已验证（16 项）
+### 已验证（23 项）
 
 | 类别 | 坐标 | Reactor 直接消费者 |
 |------|------|-------------------|
 | 工具与持久化 | `cn.hutool:hutool-all` | `mimir-boot-starter-nacos` |
+| 工具与持久化 | `com.alibaba.cola:cola-component-dto` | `mimir-boot-common`（optional）、`mimir-boot-starter-mybatis`（optional） |
 | 工具与持久化 | `com.alibaba.fastjson2:fastjson2` | `mimir-boot-starter-mybatis` |
 | 工具与持久化 | `com.baomidou:mybatis-plus-jsqlparser` | `mimir-boot-starter-mybatis` |
+| 测试 | `com.google.testing.compile:compile-testing` | `mimir-boot-starter-mybatis-processor`（test） |
+| 测试 | `com.google.truth:truth` | `mimir-boot-starter-mybatis-processor`（test） |
 | 工具与持久化 | `com.squareup:javapoet` | `mimir-boot-starter-mybatis-processor` |
-| 测试 | `com.google.testing.compile:compile-testing` | `mimir-boot-starter-mybatis-processor` |
-| 测试 | `com.google.truth:truth` | `mimir-boot-starter-mybatis-processor` |
-| 测试 | `com.tngtech.archunit:archunit`（`archunit.version=1.5.1`） | `mimir-boot-starter-test` 的可选架构规则；下游按需声明 |
-| 工具与持久化 | `com.alibaba.cola:cola-component-dto` | `mimir-boot-common`（optional） |
+| 序列化与网络 | `com.squareup.okhttp3:okhttp-jvm` | `mimir-boot-starter-feign`（optional）、`mimir-boot-starter-tracing`（test） |
+| 测试 | `com.tngtech.archunit:archunit` | `mimir-boot-common`（test）、各 Starter（test）与 `mimir-boot-starter-test`（optional） |
+| 日志 | `net.logstash.logback:logstash-logback-encoder` | `mimir-boot-starter-log`（optional） |
 | RPC | `org.apache.dubbo:dubbo-spring-boot-starter` | `mimir-boot-starter-dubbo` |
-| 编译 | `org.projectlombok:lombok` | `mimir-boot-common`、多个 Starter |
+| 编译 | `org.projectlombok:lombok` | `mimir-boot-common`、多个 Starter（provided/optional） |
+| 日志 | `org.slf4j:slf4j-api` | `mimir-boot-common`（optional）、`mimir-boot-starter-test`、RPC 与 Tracing Starter |
 | 日志 | `org.slf4j:jcl-over-slf4j` | `mimir-boot-starter-log` |
 | 日志 | `org.slf4j:jul-to-slf4j` | `mimir-boot-starter-log` |
 | 日志 | `org.slf4j:log4j-over-slf4j` | `mimir-boot-starter-log` |
 | Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-common` | 多个 Starter |
+| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-log` | `mimir-boot-starter-tracing`（optional） |
 | Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-exception` | `mimir-boot-starter-web` |
-| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-rpc-core` | `mimir-boot-starter-dubbo`、`mimir-boot-starter-feign` |
-| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-test` | 所有具测试的 Starter |
+| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-web` | `mimir-boot-starter-feign`（test）、`mimir-boot-starter-tracing`（optional） |
+| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-rpc-core` | `mimir-boot-starter-dubbo`、`mimir-boot-starter-feign`、`mimir-boot-starter-tracing`（optional） |
+| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-tracing` | `mimir-boot-starter-dubbo`（test） |
+| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-test` | 所有具测试的 Starter（test） |
 
-### 仅管理（41 项）
+### 仅管理（40 项）
 
 | 类别 | 坐标 |
 |------|------|
+| 导入 BOM | `com.squareup.okhttp3:okhttp-bom` |
 | 导入 BOM | `org.springframework.boot:spring-boot-dependencies` |
 | 导入 BOM | `org.springframework.cloud:spring-cloud-dependencies` |
 | 导入 BOM | `com.alibaba.cloud:spring-cloud-alibaba-dependencies` |
@@ -131,14 +138,12 @@ Mimir Boot 依赖版本统一管理（BOM - Bill of Materials），集中声明�
 | 序列化与网络 | `com.esotericsoftware:kryo` |
 | 序列化与网络 | `com.google.protobuf:protobuf-java` |
 | 序列化与网络 | `com.squareup.okhttp3:okhttp` |
-| 序列化与网络 | `com.squareup.okhttp3:okhttp-jvm` |
 | 序列化与网络 | `com.squareup.retrofit2:retrofit` |
 | 文件与协调 | `org.apache.poi:poi` |
 | 文件与协调 | `org.apache.poi:poi-ooxml` |
 | 文件与协调 | `com.itextpdf:itext-core` |
 | 文件与协调 | `org.apache.curator:curator-framework` |
-| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-log` |
-| Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-web` |
+| 文件与协调 | `org.apache.curator:curator-recipes` |
 | Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-nacos` |
 | Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-mybatis` |
 | Mimir 模块 | `io.github.yggdrasil-labs:mimir-boot-starter-mybatis-processor` |
@@ -155,12 +160,13 @@ Mimir Boot 依赖版本统一管理（BOM - Bill of Materials），集中声明�
 
 ### 当前兼容性边界
 
-下列坐标当前属于“仅管理”，不能依据 BOM 声明推断为已验证的运行时组合：
+下列坐标（或同族配套声明）需注意 Maven 解析边界，不能仅依据 BOM 声明推断为已覆盖全部运行时组合：
 
-- `com.itextpdf:itext-core` 是聚合 POM。使用 8.0.7 时，在应用的 `dependencies` 中声明该坐标和 `<type>pom</type>` 即可继承版本。原先省略类型的声明需补上类型，否则 Maven 会按 JAR 查找，无法匹配本 BOM 的托管条目。
-- `com.squareup.okhttp3:okhttp:5.5.0` 在 Maven/JVM 项目中不提供 `okhttp3` 类。需要 Java API 的消费者应声明 `com.squareup.okhttp3:okhttp-jvm`，版本由本 BOM 管理；原有 `okhttp` 依赖声明须由消费者改为 `okhttp-jvm`，BOM 不会自动替换坐标。本地独立消费者已通过 API 编译和回环 HTTP 调用，目标应用仍需按实际场景验证。
+- `com.itextpdf:itext-core` 是聚合 POM。使用 8.0.x 时，在应用的 `dependencies` 中声明该坐标和 `<type>pom</type>` 即可继承版本。原先省略类型的声明需补上类型，否则 Maven 会按 JAR 查找，无法匹配本 BOM 的托管条目。
+- OkHttp 5 在 Maven/JVM 项目中，`com.squareup.okhttp3:okhttp`（仅管理）不直接提供 `okhttp3` 类；需要 Java API 的消费者应声明 `com.squareup.okhttp3:okhttp-jvm`（版本由本 BOM 管理），原有 `okhttp` 依赖声明须由消费者改为 `okhttp-jvm`，BOM 不会自动替换坐标。本 BOM 已在 `spring-boot-dependencies` 之前导入 `com.squareup.okhttp3:okhttp-bom`，使 `logging-interceptor`、`mockwebserver` 等同族模块与 `okhttp-jvm` 保持同版本，避免回落到 Spring Boot BOM 的 4.x 造成跨主版本分裂。
+- `org.apache.curator:curator-recipes` 与 `org.apache.curator:curator-framework` 共用 `curator.version` 成套管理；`org.slf4j:slf4j-api` 与三个 SLF4J 桥接器（`jcl-over-slf4j`、`jul-to-slf4j`、`log4j-over-slf4j`）共用 `slf4j.version` 统一管理，防止门面与桥接器版本错位。
 
-接入方使用这些坐标前，应先完成独立的消费者编译或运行验证。
+接入方使用“仅管理”坐标或新增组合前，应先完成独立的消费者编译或运行验证。
 
 ### Redisson 与 Boot 兼容边界
 

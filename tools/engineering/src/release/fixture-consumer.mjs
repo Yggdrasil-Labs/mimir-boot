@@ -47,16 +47,6 @@ function pluginRepositoryXml(repositoryDir) {
     return `<pluginRepository><id>fixture</id><url>file://${escapeXml(repositoryDir)}</url></pluginRepository>`;
 }
 
-export function createPom(artifact, version = '2.2.2') {
-    return `<project xmlns="http://maven.apache.org/POM/4.0.0">
-  <modelVersion>4.0.0</modelVersion>
-  <groupId>io.github.yggdrasil-labs</groupId>
-  <artifactId>${escapeXml(artifact)}</artifactId>
-  <version>${escapeXml(version)}</version>
-</project>
-`;
-}
-
 const consumerTest = `package io.github.yggdrasil.labs.fixture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -268,5 +258,3 @@ export async function writeFailureConsumerFixture(directory, revision, repositor
     await writeText(path.join(directory, 'pom.xml'), failureConsumerPom(revision, repositoryDir));
     await writeText(path.join(directory, 'src/test/java/io/github/yggdrasil/labs/fixture/AlwaysFailIT.java'), failingIntegrationTest);
 }
-
-export { projectRoot };

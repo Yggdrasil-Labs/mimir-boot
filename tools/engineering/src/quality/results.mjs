@@ -192,8 +192,6 @@ async function contentHash(root) {
     return hash.digest('hex');
 }
 
-export { contentHash };
-
 export async function createRunReport({ root, reportDirectory, runId, source, commit = null, tree }) {
     if (!root || !reportDirectory || !runId || !source || !tree) {
         throw new Error('质量报告缺少 root、reportDirectory、runId、source 或 tree');
