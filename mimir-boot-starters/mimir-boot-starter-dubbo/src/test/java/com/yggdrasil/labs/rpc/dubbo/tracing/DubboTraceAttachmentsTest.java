@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.yggdrasil.labs.rpc.dubbo.support.DubboAttachmentSupport;
+
 class DubboTraceAttachmentsTest {
     @Test
     void injectionDoesNotWaitForBusinessInvocationMonitor() {
@@ -85,6 +87,77 @@ class DubboTraceAttachmentsTest {
                 assertThat(invocation.getObjectAttachments())
                         .containsEntry("nullable-business", null);
             }
+        } finally {
+            start.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void allowsNullAttachmentWritesAfterTraceHeaderInjection() {
+        RpcInvocation invocation = new RpcInvocation();
+        invocation.setAttachment("business", "kept");
+
+        DubboTraceAttachments.inject(invocation, Map.of("traceparent", "client"));
+        invocation.setAttachment("nullable", null);
+        invocation.setObjectAttachment("nullableObj", null);
+
+        assertThat(invocation.getAttachment("traceparent")).isEqualTo("client");
+        assertThat(invocation.getObjectAttachments()).containsEntry("nullable", null);
+        assertThat(invocation.getObjectAttachments()).containsEntry("nullableObj", null);
+    }
+
+    @Test
+    void concurrentLocklessIterationRemainsSafeDuringTraceAndContextHeaderUpdates()
+            throws Exception {
+        RpcInvocation invocation = new RpcInvocation();
+        invocation.setAttachment("business", "kept");
+        invocation.setAttachment("TraceState", "stale");
+        invocation.setAttachment("x-request-id", "initial");
+
+        int workers = 6;
+        CountDownLatch ready = new CountDownLatch(workers);
+        CountDownLatch start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(workers);
+        try {
+            List<Future<?>> tasks = new ArrayList<>();
+            for (int index = 0; index < workers; index++) {
+                int workerId = index;
+                tasks.add(
+                        pool.submit(
+                                () -> {
+                                    ready.countDown();
+                                    assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+                                    for (int round = 0; round < 50; round++) {
+                                        if (workerId % 3 == 0) {
+                                            DubboTraceAttachments.inject(
+                                                    invocation,
+                                                    Map.of("traceparent", "client-" + round));
+                                        } else if (workerId % 3 == 1) {
+                                            DubboAttachmentSupport.putOrRemoveIgnoreCase(
+                                                    invocation, "X-Request-Id", "req-" + round);
+                                        } else {
+                                            for (Map.Entry<String, Object> entry :
+                                                    invocation.getObjectAttachments().entrySet()) {
+                                                assertThat(entry.getKey()).isNotNull();
+                                            }
+                                        }
+                                    }
+                                    return null;
+                                }));
+            }
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            for (Future<?> task : tasks) {
+                task.get(5, TimeUnit.SECONDS);
+            }
+            invocation.setAttachment("nullable", null);
+            assertThat(invocation.getObjectAttachments())
+                    .containsEntry("business", "kept")
+                    .containsEntry("nullable", null);
+            assertThat(invocation.getAttachment("TraceState")).isNull();
+            assertThat(invocation.getAttachment("X-Request-Id")).startsWith("req-");
+            assertThat(invocation.getAttachment("traceparent")).startsWith("client-");
         } finally {
             start.countDown();
             pool.shutdownNow();

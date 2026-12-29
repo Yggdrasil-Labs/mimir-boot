@@ -12,7 +12,6 @@ import org.apache.dubbo.rpc.Invocation;
 import org.apache.dubbo.rpc.Invoker;
 import org.apache.dubbo.rpc.Result;
 import org.apache.dubbo.rpc.RpcException;
-import org.apache.dubbo.rpc.RpcInvocation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,6 +24,7 @@ import com.yggdrasil.labs.rpc.core.tracing.MdcRpcTracerBridge;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTraceScope;
 import com.yggdrasil.labs.rpc.core.tracing.RpcTracerBridge;
 import com.yggdrasil.labs.rpc.dubbo.config.DubboProperties;
+import com.yggdrasil.labs.rpc.dubbo.support.DubboAttachmentSupport;
 import com.yggdrasil.labs.rpc.dubbo.support.RpcDubboSupportHolder;
 import com.yggdrasil.labs.rpc.dubbo.tracing.DubboTraceCall;
 
@@ -56,7 +56,8 @@ public class RpcDubboFilter implements Filter {
         boolean providerSide = isProviderSide(invoker);
         DubboTraceCall tracingCall = resolveTraceCall(support, invocation, providerSide);
 
-        Map<String, String> attachments = copyAttachments(snapshotAttachments(invocation));
+        Map<String, String> attachments =
+                copyAttachments(DubboAttachmentSupport.snapshot(invocation));
 
         RpcCallMetadata metadata = buildMetadata(invoker, invocation, attachments);
         RpcCallContext context = RpcCallContext.create(metadata);
@@ -211,24 +212,34 @@ public class RpcDubboFilter implements Filter {
             RpcTracerBridge tracerBridge,
             RpcCallContext context,
             Invocation invocation) {
-        if (properties.isContextPropagationEnabled() && !providerSide) {
-            Map<String, String> injected = tracerBridge.inject(context);
-            if (injected != null && !injected.isEmpty()) {
-                if (LOGGER.isDebugEnabled()) {
-                    LOGGER.debug(
-                            "RpcDubboFilter: Injecting context propagation headers: {}",
-                            injected.keySet());
-                }
-                injected.forEach(
-                        (key, value) -> {
-                            if (!tracingEnabled
-                                    || !("traceparent".equalsIgnoreCase(key)
-                                            || "tracestate".equalsIgnoreCase(key))) {
-                                invocation.setAttachment(key, value);
-                            }
-                        });
-            }
+        if (!properties.isContextPropagationEnabled() || providerSide) {
+            return;
         }
+        Map<String, String> injected = tracerBridge.inject(context);
+        if (injected == null || injected.isEmpty()) {
+            return;
+        }
+        if (LOGGER.isDebugEnabled()) {
+            LOGGER.debug(
+                    "RpcDubboFilter: Injecting context propagation headers: {}", injected.keySet());
+        }
+        injected.forEach(
+                (key, value) -> applyInjectedHeader(invocation, tracingEnabled, key, value));
+    }
+
+    private static void applyInjectedHeader(
+            Invocation invocation, boolean tracingEnabled, String key, String value) {
+        if (key == null) {
+            return;
+        }
+        if (tracingEnabled && isStandardTraceHeader(key)) {
+            return;
+        }
+        DubboAttachmentSupport.putOrRemoveIgnoreCase(invocation, key, value);
+    }
+
+    private static boolean isStandardTraceHeader(String key) {
+        return "traceparent".equalsIgnoreCase(key) || "tracestate".equalsIgnoreCase(key);
     }
 
     private void registerAsyncCompletion(
@@ -355,13 +366,6 @@ public class RpcDubboFilter implements Filter {
             }
             LOGGER.warn("RPC trace scope close failed", closeFailure);
         }
-    }
-
-    private Map<String, Object> snapshotAttachments(Invocation invocation) {
-        if (invocation instanceof RpcInvocation rpcInvocation) {
-            return rpcInvocation.copyObjectAttachments();
-        }
-        return invocation.getObjectAttachments();
     }
 
     private Map<String, String> copyAttachments(Map<String, Object> source) {
