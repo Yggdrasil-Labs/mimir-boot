@@ -1,5 +1,135 @@
 # Changelog
 
+## [2.5.0](https://github.com/Yggdrasil-Labs/mimir-boot/compare/v2.4.0...v2.5.0) (2026-12-30)
+
+
+### ✨ Features
+
+* **common,starters:** 新增受管 MDC 作用域并收敛跨模块 MDC 恢复 ([40019cb](https://github.com/Yggdrasil-Labs/mimir-boot/commit/40019cbfc6a91383e0c6958f58cd170941bdd4b2))
+* **dubbo:** 追踪集群调用与提供端异步终态 ([4cfe2be](https://github.com/Yggdrasil-Labs/mimir-boot/commit/4cfe2bec5c86ae4363ea6a26a3fc1be227648d03))
+* **feign:** 按实际发送追踪调用并保留既有治理 ([660ea49](https://github.com/Yggdrasil-Labs/mimir-boot/commit/660ea49d81d82a26a70f7933f4de8c3e1bfa88fe))
+* **rpc-core:** 增加协议追踪策略与调用句柄 ([20b2e08](https://github.com/Yggdrasil-Labs/mimir-boot/commit/20b2e08316fba3a51dfd903c57f8b8b61a7f04e0))
+* **tracing:** 接入 MVC、Feign、Dubbo 与异步任务追踪，支持 OTLP 导出 ([#360](https://github.com/Yggdrasil-Labs/mimir-boot/issues/360)) ([f6638ca](https://github.com/Yggdrasil-Labs/mimir-boot/commit/f6638ca1bc28e7a1e757527945e581e00edd7976))
+* **tracing:** 接入分布式追踪与 OTLP 导出 ([74c5efe](https://github.com/Yggdrasil-Labs/mimir-boot/commit/74c5efe996f2122389df4cff160ac5023bef4c78))
+* **tracing:** 新增链路追踪 Starter 与 OTLP 启动校验 ([e0852a3](https://github.com/Yggdrasil-Labs/mimir-boot/commit/e0852a3ba98a32c791433cebaf082caffd9863d3))
+* **web:** 为请求身份和日志上下文增加追踪扩展点 ([241e3f8](https://github.com/Yggdrasil-Labs/mimir-boot/commit/241e3f88fd180f3c21bbaf716712ccfb738f0e85))
+
+
+### 🐛 Bug Fixes
+
+* **build,engineering,ci:** 对齐 BOM 依赖与部署继承模型并加固工程门禁及工作流 ([68b816d](https://github.com/Yggdrasil-Labs/mimir-boot/commit/68b816d4abb7e4b59fb9f1a29582352c8d7ec01c))
+* **code-quality:** 修复 PMD 7 数组引用属性与墙钟耗时右值 XPath 规则 ([8dff6c0](https://github.com/Yggdrasil-Labs/mimir-boot/commit/8dff6c0c3f8b061e9fb4a0682c19df9adcd67da3))
+* **code-quality:** 补齐私有形参检查并保留序列化回调 ([9ee6f72](https://github.com/Yggdrasil-Labs/mimir-boot/commit/9ee6f72379a40f4372ae302af7a198c2171a4ba1))
+* **common,test:** 加固公共分页日志工具与测试辅助类的并发及边界校验 ([317af28](https://github.com/Yggdrasil-Labs/mimir-boot/commit/317af2833a3f5a1a2b6092855e83a013fac74ec4))
+* **common,test:** 补齐公共组件与测试模块弃用注解、Javadoc 边界及模块说明 ([945ce40](https://github.com/Yggdrasil-Labs/mimir-boot/commit/945ce40fc51307679708be2860386bce7a5808e9))
+* **common,web:** 补填追踪 ID 时保留响应子类的序列化行为 ([ec41473](https://github.com/Yggdrasil-Labs/mimir-boot/commit/ec41473026ca2b7ccefc20b48a70aad99b22a334))
+* **dubbo:** 隔离消费端异步完成回调线程残留的 requestId ([d486368](https://github.com/Yggdrasil-Labs/mimir-boot/commit/d48636826cf5613cf8fb817b822cfe12ebee761c))
+* **engineering:** 校验 Dependabot 的 Maven 精确忽略坐标 ([8e912b6](https://github.com/Yggdrasil-Labs/mimir-boot/commit/8e912b63c22fefe85414c4d9e5459694af39426c))
+* **engineering:** 检查工程脚本中未引用的内部函数 ([e9ee78b](https://github.com/Yggdrasil-Labs/mimir-boot/commit/e9ee78ba7442ccaabdfa0c28e2d6c46a30984c4c))
+* **engineering:** 统一运行 ID 生成并按语法树检查墙钟运算 ([b1a48c4](https://github.com/Yggdrasil-Labs/mimir-boot/commit/b1a48c4f337841927817a8b47ac06007891f2438))
+* **engineering:** 解析文档链接时先按原始井号拆分路径与锚点 ([c17b3fe](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c17b3fe1fb5b235f16aa87cbcc37c81244b37756))
+* **exception,web:** 区分路径变量转换空值与模板缺失的响应状态 ([81c45eb](https://github.com/Yggdrasil-Labs/mimir-boot/commit/81c45eba92bb40a62833aa356f59e87f04a53941))
+* **exception:** 保留错误响应中的中文路径变量名 ([f9c5241](https://github.com/Yggdrasil-Labs/mimir-boot/commit/f9c5241eae6b9b997eb3c8f64401680aea6ebc57))
+* **exception:** 分离绑定错误响应名称与日志清理 ([29d62ee](https://github.com/Yggdrasil-Labs/mimir-boot/commit/29d62eecb18c8f7a8ff408e0becf3ec3686c52d3))
+* **feign:** 补齐 Feign 原生观察同步分支的 IOException 终态处理 ([c78821b](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c78821b64f8377d6910ce91af475fbc820662759))
+* **framework:** 修复全仓审查缺陷、加固工程门禁与发布工作流并同步文档体系 ([#378](https://github.com/Yggdrasil-Labs/mimir-boot/issues/378)) ([cd9cecf](https://github.com/Yggdrasil-Labs/mimir-boot/commit/cd9cecf9e9071e17a49e716116b46c156c173215))
+* **log,tracing:** 统一 MDC 传播开关并兼容旧版装饰器 ([b39f0ba](https://github.com/Yggdrasil-Labs/mimir-boot/commit/b39f0bae56e59d6198f85e0662f45cdaa278a8eb))
+* **log:** 将独立日志模式异步超时延迟至 onComplete 定稿 ([0305eef](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0305eef19bd5adb9ea0e3a0b4109e12df0587d96))
+* **mybatis-processor:** 改用 TypeElement 构造实体类型名避免大小写猜测失败 ([d249348](https://github.com/Yggdrasil-Labs/mimir-boot/commit/d24934807035bf854f484572b7514606ef952f9d))
+* **mybatis,nacos:** 修复 SQL 脱敏、加解密契约、增量注解处理与 Nacos 刷新同步 ([8ed3fb0](https://github.com/Yggdrasil-Labs/mimir-boot/commit/8ed3fb032653811d1a0eb461243e3a54cafa3705))
+* **mybatis,nacos:** 补齐弃用配置元数据与注解契约并梳理持久层及 Nacos 文档 ([2f46014](https://github.com/Yggdrasil-Labs/mimir-boot/commit/2f46014f586342646bb4ea39aab7a338d621915f))
+* **mybatis:** 在分页转换前校验偏移量溢出 ([959c726](https://github.com/Yggdrasil-Labs/mimir-boot/commit/959c72612bf7d0c88b72119748995034f64295d9))
+* **mybatis:** 更新实体时覆盖托管审计字段避免沿用旧操作者 ([6e0c9fb](https://github.com/Yggdrasil-Labs/mimir-boot/commit/6e0c9fba6a612394c686640f673d7a5fbba93a59))
+* **mybatis:** 统一 SQL 日志开关的布尔绑定与装配 ([44d78a7](https://github.com/Yggdrasil-Labs/mimir-boot/commit/44d78a7724b6bbefff3f793bd6d3f8f36633b769))
+* **nacos:** 逐段严格校验加密标记拒绝混合残缺配置值 ([81c42f9](https://github.com/Yggdrasil-Labs/mimir-boot/commit/81c42f92bbae3cab8a722f1cfe7c5e88ef4d5ac0))
+* **quality:** 区分时间戳字符串拼接与墙钟数值运算 ([0eda71e](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0eda71ee21534b551f8b9b8b95d50d6bac947ede))
+* **rpc-core:** 补齐迁移示例的异常终态与清理 ([bfca9d9](https://github.com/Yggdrasil-Labs/mimir-boot/commit/bfca9d93dad2056f4f417c633dc05aec6ef1e764))
+* **rpc,tracing:** 修复钩子逆序异常保留、MDC 作用域关闭与 Dubbo 并发附件写时复制 ([4fd2cc0](https://github.com/Yggdrasil-Labs/mimir-boot/commit/4fd2cc05b053bc03a3d541ef15b19703e40c7084))
+* **rpc:** 使用单调时钟计算调用耗时 ([b671d5a](https://github.com/Yggdrasil-Labs/mimir-boot/commit/b671d5adb240532ab0c81cec9b68c5c7fcdc64c9))
+* **starters:** 修复异步追踪与请求隔离，完善参数校验并升级依赖和构建工具 ([#373](https://github.com/Yggdrasil-Labs/mimir-boot/issues/373)) ([0b97668](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0b9766831e952c07f44f7ad73e58418e26ef4445))
+* **test,nacos,rpc:** 修复 Sonar 新代码门禁问题并收敛 Dubbo 附件锁粒度 ([9403e8a](https://github.com/Yggdrasil-Labs/mimir-boot/commit/9403e8a2f86508ee63edc57ab0622c82b9b618bf))
+* **test:** 按 Logger 维度追踪活动捕获器防止乱序清理污染日志状态 ([063abdb](https://github.com/Yggdrasil-Labs/mimir-boot/commit/063abdba7e64f3f7d14d2f7d7b6d287fdc0af02b))
+* **test:** 消除时间相关测试的偶发失败 ([e101bff](https://github.com/Yggdrasil-Labs/mimir-boot/commit/e101bffc24bbaa5a0ca5c5b638ac86c47f4d11fe))
+* **test:** 禁止跨层包重叠并按唯一归属统计架构分层防空跑层数 ([45eb4d5](https://github.com/Yggdrasil-Labs/mimir-boot/commit/45eb4d513d417b4a9d901c0a2492f9e74d8222bb))
+* **test:** 移除剩余真实墙钟夹逼断言并补充测试 PMD 规则 ([349090c](https://github.com/Yggdrasil-Labs/mimir-boot/commit/349090c34d65175bf0f3e759d24530ec3e9ff327))
+* **tooling:** 使用单调时钟控制进程退出等待 ([dd1b061](https://github.com/Yggdrasil-Labs/mimir-boot/commit/dd1b0614c7be00928ea68573e6bafd8b39769b7e))
+* **tracing,log:** 识别旧 MDC 装饰器避免覆盖异步追踪身份 ([c8342ed](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c8342edeaae88ddfe755a4fc186b750a6a3d7382))
+* **tracing,rpc:** 统一追踪开关布尔绑定语义以消除装配分歧 ([dfcc658](https://github.com/Yggdrasil-Labs/mimir-boot/commit/dfcc65860e774510d9f497d67390c3682884f22b))
+* **tracing:** 保护观察终态回调防止错误通知异常跳过停止 ([87aa4e2](https://github.com/Yggdrasil-Labs/mimir-boot/commit/87aa4e23606e8db3484b12f2b10c95f14a65d76c))
+* **tracing:** 修复链路追踪可靠性问题并补充 PMD 规则 ([5c56383](https://github.com/Yggdrasil-Labs/mimir-boot/commit/5c563837378e2f6387983a0f03c6c19ba18c986c))
+* **web,common,starters:** 收口 Web 配置元数据并清理 SonarCloud 异味 ([15e7e2e](https://github.com/Yggdrasil-Labs/mimir-boot/commit/15e7e2ea61acdeab805de5951e97e8b0b1026402))
+* **web,exception,log:** 修复跨域源校验、绑定异常脱敏与键值日志脱敏边界 ([01c4d9c](https://github.com/Yggdrasil-Labs/mimir-boot/commit/01c4d9ca5acdc32fe8daa2deb769da251b27b6ff))
+* **web,exception,log:** 补齐配置元数据与弃用标记并梳理日志、Web 及异常处理文档 ([0ae73d8](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0ae73d879358a859b9708dc11ae9b309c869548c))
+* **web:** 兼容旧 GMT 格式并校验固定时区偏移 ([60b72dd](https://github.com/Yggdrasil-Labs/mimir-boot/commit/60b72dd38102ebd0aa088c695713d3209fd97568))
+* **web:** 禁止原地写入共享响应体以避免跨请求串用 traceId ([4523c92](https://github.com/Yggdrasil-Labs/mimir-boot/commit/4523c92d66e9c9657db9a2740fa1639df6cf6fa3))
+* **web:** 统一 Jackson 严格日期解析、未知属性优先级与启动期时区校验 ([8773af7](https://github.com/Yggdrasil-Labs/mimir-boot/commit/8773af7e5d74996bbecde0363a8643b54b146d3b))
+* 消除时间相关测试偶发失败并修正耗时计量 ([#355](https://github.com/Yggdrasil-Labs/mimir-boot/issues/355)) ([0c554b4](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0c554b4aaa2dd52fb01128868ae8620349526889))
+
+
+### 📝 Documentation
+
+* **architecture:** 补齐模块归属表并明确新 Starter 分包约束 ([5922ac2](https://github.com/Yggdrasil-Labs/mimir-boot/commit/5922ac220d775a81cb07f6c2a8152ea0e2633626))
+* **build,quality,engineering:** 校准 POM 描述注释与 BOM、质量规则及工程工具文档 ([9d8f3c7](https://github.com/Yggdrasil-Labs/mimir-boot/commit/9d8f3c76b2b75c9a91f9d3b90a18df5cd414a1ac))
+* **common:** 将受管 Jackson 输出规则指向 Web 文档 ([b4d7ced](https://github.com/Yggdrasil-Labs/mimir-boot/commit/b4d7ced6d08b75a6c9d43ec67b3640eb5c377862))
+* **common:** 更新 IPage 转 COLA 分页说明指向 MyBatis Starter 现行实现 ([c7e26fb](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c7e26fb1c2f8b88fd28ec0d45b6c0e1bf5093ebe))
+* **governance,tracing:** 同步全局工程规范、模块说明与 v2.5.0 调用链文档 ([6ac98f4](https://github.com/Yggdrasil-Labs/mimir-boot/commit/6ac98f48291f6e4ef880f2929e58c8df13f83579))
+* **governance,tracing:** 同步全局架构规范、工程指南与 v2.5.0 追踪规格设计文档 ([a228a64](https://github.com/Yggdrasil-Labs/mimir-boot/commit/a228a6445a6123471b843292dec6e891c953fe4b))
+* **java:** 补齐生产源码抑制注释理由 ([a566784](https://github.com/Yggdrasil-Labs/mimir-boot/commit/a5667844fd7d22667960043eff0bbbdd5e753fb9))
+* **rpc,tracing:** 补齐链路追踪与 Dubbo 协议边界说明并统一 RPC 模块文档体例 ([cf7f7ac](https://github.com/Yggdrasil-Labs/mimir-boot/commit/cf7f7acc36be0c50482f838b013891f9cd9d2813))
+* **tracing:** 更新架构导航与版本验收记录 ([275d3ca](https://github.com/Yggdrasil-Labs/mimir-boot/commit/275d3ca95bd033f1869cecdca20810c91a9a92cc))
+* **v2.4.0:** 归档版本文档并保留专项验收追踪 ([74689ee](https://github.com/Yggdrasil-Labs/mimir-boot/commit/74689ee0588ba207d7e51b1f894f999a6b62413c))
+* **v2.5.0:** 记录分布式链路追踪方案 ([53b64c7](https://github.com/Yggdrasil-Labs/mimir-boot/commit/53b64c71d7d87031d0aed4451a0cbde29fd88195))
+
+
+### ♻️ Code Refactoring
+
+* **common,log,mybatis,tracing:** 清理冗余构造器、快照标记和不可达分支 ([31f519d](https://github.com/Yggdrasil-Labs/mimir-boot/commit/31f519d80c18bf9e68188666ca25c87417470338))
+* **tracing:** 将 tracing.tracing 包重命名为 tracing.core ([1094324](https://github.com/Yggdrasil-Labs/mimir-boot/commit/10943244287da50c93f9beb6fd9a896382a83faf))
+
+
+### ✅ Tests
+
+* **common,log:** 加强响应和日志时间戳断言 ([2cd1a22](https://github.com/Yggdrasil-Labs/mimir-boot/commit/2cd1a228100aec45c800bc38f01adf537b75c67f))
+* **exception,feign,mybatis:** 清理无效辅助方法并加强行为断言 ([f5fedd1](https://github.com/Yggdrasil-Labs/mimir-boot/commit/f5fedd1868291975110ce3c706f3cc848075f343))
+* **exception:** 防止日志清理断言在无事件时通过 ([d2daec6](https://github.com/Yggdrasil-Labs/mimir-boot/commit/d2daec6c6812cca754b5a775d050acb2844dd58d))
+* **tracing:** 修复异步执行器装饰器单测的线程时序竞态 ([31092f1](https://github.com/Yggdrasil-Labs/mimir-boot/commit/31092f1027e87d6910125baec02b4046a09e2fe8))
+* **tracing:** 修复异步执行器装饰器单测的线程时序竞态 ([#384](https://github.com/Yggdrasil-Labs/mimir-boot/issues/384)) ([58a3dc9](https://github.com/Yggdrasil-Labs/mimir-boot/commit/58a3dc9319ddea4df6825cf811154f4e2c0042ed))
+
+
+### 🔨 Build System
+
+* **bom:** 升级 MyBatis-Plus、Fastjson2 和 iText ([2ec3594](https://github.com/Yggdrasil-Labs/mimir-boot/commit/2ec35947c0fa4b21672c4eb0a944cc754ac458c9))
+* **engineering:** 收敛 Starter 清单并强化工具契约与单调时钟检查 ([1d282cd](https://github.com/Yggdrasil-Labs/mimir-boot/commit/1d282cd027813a963454e192a61cc9b39cdb586f))
+* **engineering:** 新增 BOM 兼容、PMD 文档一致性与抑制理由契约校验 ([7cbc67d](https://github.com/Yggdrasil-Labs/mimir-boot/commit/7cbc67dd4529b2dd4e8feb838fa15febea62d7a5))
+* **maven:** 升级 Wrapper 和构建插件并保留 Maven 3.8 兼容性 ([5fbe6b2](https://github.com/Yggdrasil-Labs/mimir-boot/commit/5fbe6b233312082d962015c9d5bbd6671b96161c))
+* **quality:** 新增墙钟耗时与直接修改 MDC 的 PMD 规则 ([89a5afb](https://github.com/Yggdrasil-Labs/mimir-boot/commit/89a5afbfe4d32d24344e8774d19f840e33632584))
+* **quality:** 跳过已缓存快照依赖的更新检查 ([d2e55d3](https://github.com/Yggdrasil-Labs/mimir-boot/commit/d2e55d364953bdbdc4d56e946a1e0d27f4254561))
+* **scripts:** 统一工作树构建与质量检查互斥锁 ([181544f](https://github.com/Yggdrasil-Labs/mimir-boot/commit/181544f7a157cdbc5a052a40202b4da158783d8f))
+* **tracing:** 升级 Dubbo、Protobuf 和 OTLP 测试依赖 ([2390fd7](https://github.com/Yggdrasil-Labs/mimir-boot/commit/2390fd7ee12099d0af3432b9c016425e038e2241))
+
+
+### 👷 Continuous Integration
+
+* **deps:** bump actions/checkout from 6.1.0 to 7.0.1 ([#380](https://github.com/Yggdrasil-Labs/mimir-boot/issues/380)) ([94149f6](https://github.com/Yggdrasil-Labs/mimir-boot/commit/94149f698393c97cd242c0068212f21f85820d09))
+* **deps:** bump actions/checkout in /.github/actions/checkout-setup ([#381](https://github.com/Yggdrasil-Labs/mimir-boot/issues/381)) ([cb99c24](https://github.com/Yggdrasil-Labs/mimir-boot/commit/cb99c243861ee8174ad60fd08fcd7233b2b7b943))
+* **deps:** bump softprops/action-gh-release ([#377](https://github.com/Yggdrasil-Labs/mimir-boot/issues/377)) ([d3d2da5](https://github.com/Yggdrasil-Labs/mimir-boot/commit/d3d2da5651847fc624a9cacf7efbdff35ae9aa3b))
+* **deps:** bump the github-actions-minor-patch group across 1 directory with 2 updates ([#374](https://github.com/Yggdrasil-Labs/mimir-boot/issues/374)) ([05739a4](https://github.com/Yggdrasil-Labs/mimir-boot/commit/05739a42b622b6db95756f4d0794688463efb36d))
+* **deps:** bump the github-actions-minor-patch group with 2 updates ([#344](https://github.com/Yggdrasil-Labs/mimir-boot/issues/344)) ([0d641c5](https://github.com/Yggdrasil-Labs/mimir-boot/commit/0d641c59aa02ff4be614851c6de3206b6eee4585))
+* **deps:** 对齐 Dependabot 忽略坐标并清理已交回 Boot 管理的驱动项 ([fc120d5](https://github.com/Yggdrasil-Labs/mimir-boot/commit/fc120d50802c209f17f3508d160639cd2b501184))
+* **engineering:** 升级工作流和文档检查依赖 ([f652be6](https://github.com/Yggdrasil-Labs/mimir-boot/commit/f652be69009e8b09133e74b2b6a3706d0ed406a3))
+* **release:** 恢复 Release Please 状态标签并在打标后自动切换 ([a5a65ab](https://github.com/Yggdrasil-Labs/mimir-boot/commit/a5a65ab8a93b368cd9f4ef8cf8c34587e0f54333))
+* **release:** 恢复 Release Please 状态标签并在打标后自动切换 ([#385](https://github.com/Yggdrasil-Labs/mimir-boot/issues/385)) ([955b36a](https://github.com/Yggdrasil-Labs/mimir-boot/commit/955b36a09414435894f9a06eee9ecc8a6c5377f4))
+
+
+### 🔧 Miscellaneous Chores
+
+* bump version to 2.4.1-SNAPSHOT for next development cycle ([2f54ff2](https://github.com/Yggdrasil-Labs/mimir-boot/commit/2f54ff20e37b1c79aa39008718f6cbe5f9de8df0))
+* bump version to 2.4.1-SNAPSHOT for next development cycle ([c7457e1](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c7457e1c1cd13a73945514bd2287b70311fabc92))
+* **deps-dev:** bump eslint-scope in /tools/engineering ([#379](https://github.com/Yggdrasil-Labs/mimir-boot/issues/379)) ([465b5e0](https://github.com/Yggdrasil-Labs/mimir-boot/commit/465b5e0096d574e1a2d96f79b9850e07db774c7f))
+* **deps-dev:** bump the engineering-npm-minor-patch group across 1 directory with 5 updates ([#376](https://github.com/Yggdrasil-Labs/mimir-boot/issues/376)) ([ba857a1](https://github.com/Yggdrasil-Labs/mimir-boot/commit/ba857a1dfb87aff3c7debb2bb57a3bed996de924))
+* **deps:** bump org.apache.commons:commons-lang3 from 3.21.0 to 3.22.0 ([#347](https://github.com/Yggdrasil-Labs/mimir-boot/issues/347)) ([c97cf6b](https://github.com/Yggdrasil-Labs/mimir-boot/commit/c97cf6be47b4edc55490a4cd43c9f2367a42ad9f))
+* **main:** release 2.4.0 ([#343](https://github.com/Yggdrasil-Labs/mimir-boot/issues/343)) ([e000e3a](https://github.com/Yggdrasil-Labs/mimir-boot/commit/e000e3ae46d710209dc07f44c718e0401d9b62e1))
+
 ## [2.4.0](https://github.com/Yggdrasil-Labs/mimir-boot/compare/v2.3.0...v2.4.0) (2026-11-19)
 
 
