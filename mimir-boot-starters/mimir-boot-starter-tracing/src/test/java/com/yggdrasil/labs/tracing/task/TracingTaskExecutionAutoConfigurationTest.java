@@ -654,6 +654,8 @@ class TracingTaskExecutionAutoConfigurationTest {
             String requestId,
             String tenant)
             throws Exception {
+        // 先经单线程池队列屏障等待外层 TaskDecorator 的 finally(after) 与上下文恢复完成，再读取 EVENTS 快照。
+        assertWorkerRestored(executor);
         assertThat(body.context()).isEqualTo(PARENT);
         assertThat(body.traceId()).isEqualTo(PARENT.getTraceId());
         assertThat(body.spanId()).isEqualTo(PARENT.getSpanId());
@@ -675,7 +677,6 @@ class TracingTaskExecutionAutoConfigurationTest {
         } else {
             assertThat(recordedEvents).extracting(Seen::phase).containsExactly("body");
         }
-        assertWorkerRestored(executor);
     }
 
     private static void assertWorkerRestored(ThreadPoolTaskExecutor executor) throws Exception {
