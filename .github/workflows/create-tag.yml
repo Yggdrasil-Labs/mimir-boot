@@ -39,6 +39,7 @@ jobs:
     outputs:
       is_release_pr: ${{ steps.check.outputs.is_release_pr }}
       merge_commit_sha: ${{ steps.check.outputs.merge_commit_sha }}
+      release_pr_number: ${{ steps.check.outputs.release_pr_number }}
     steps:
       - name: Check whether the merged PR was created by Release Please
         id: check
@@ -54,6 +55,8 @@ jobs:
             });
 
             const repository = `${context.repo.owner}/${context.repo.repo}`;
+            // 自动路径严格校验标题：标题被改写时不自动打标，交由手动 workflow_dispatch 恢复。
+            // 后续“Mark release PR as tagged”的手动兜底复用除标题外的其余条件，修改此处时须同步。
             const releaseBranch = /^release-please--branches--main(?:--components--[A-Za-z0-9_.-]+)?$/;
             const releaseTitle = /^chore\(main\): release [0-9]+\.[0-9]+\.[0-9]+$/i;
             const releasePR = prs.find(pr => {
@@ -70,12 +73,14 @@ jobs:
               console.log('No merged Release Please PR is associated with this workflow run.');
               core.setOutput('is_release_pr', 'false');
               core.setOutput('merge_commit_sha', '');
+              core.setOutput('release_pr_number', '');
               return;
             }
 
             console.log(`Found Release Please PR #${releasePR.number} at ${releasePR.merge_commit_sha}`);
             core.setOutput('is_release_pr', 'true');
             core.setOutput('merge_commit_sha', releasePR.merge_commit_sha);
+            core.setOutput('release_pr_number', String(releasePR.number));
 
   create-and-push-tag:
     runs-on: ubuntu-latest
@@ -88,6 +93,9 @@ jobs:
       needs.check-release-pr-merged.outputs.is_release_pr == 'true'))
     permissions:
       contents: read
+      # 仅用于切换 Release PR 状态标签（issues 接口）与手动兜底时查询关联 PR
+      issues: write
+      pull-requests: read
     steps:
       - name: Bootstrap release helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,3 +187,70 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG_NAME" -m "Release $VERSION" "$COMMIT_SHA"
           git push origin "refs/tags/$TAG_NAME"
+
+      - name: Mark release PR as tagged
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v7
+        env:
+          RELEASE_PR_NUMBER: ${{ needs.check-release-pr-merged.outputs.release_pr_number }}
+          TARGET_SHA: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_sha || needs.check-release-pr-merged.outputs.merge_commit_sha }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            let prNumber = process.env.RELEASE_PR_NUMBER
+              ? Number(process.env.RELEASE_PR_NUMBER)
+              : null;
+
+            if (!prNumber && process.env.TARGET_SHA) {
+              const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                commit_sha: process.env.TARGET_SHA,
+              });
+
+              // 手动恢复常见于合并时改写了 Release PR 标题、自动路径未识别的情况，
+              // 因此兜底复用 check-release-pr-merged 中除标题外的条件，并优先选择仍带 pending 标签的 PR。
+              const repository = `${context.repo.owner}/${context.repo.repo}`;
+              const releaseBranch = /^release-please--branches--main(?:--components--[A-Za-z0-9_.-]+)?$/;
+              const candidates = prs.filter(pr =>
+                Boolean(pr.merged_at) &&
+                pr.head.repo?.full_name === repository &&
+                pr.user?.login === 'github-actions[bot]' &&
+                releaseBranch.test(pr.head.ref || ''));
+              const releasePR =
+                candidates.find(pr => (pr.labels || []).some(label => label.name === 'autorelease: pending')) ||
+                candidates[0];
+
+              if (releasePR) {
+                prNumber = releasePR.number;
+              }
+            }
+
+            if (!prNumber) {
+              core.warning(
+                "No associated Release Please PR found for the target commit; if a merged Release PR still carries " +
+                "'autorelease: pending', switch it to 'autorelease: tagged' manually or later Release PRs will not be created.");
+              return;
+            }
+
+            try {
+              await github.rest.issues.removeLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                name: 'autorelease: pending',
+              });
+              console.log(`Removed 'autorelease: pending' label from PR #${prNumber}.`);
+            } catch (error) {
+              if (error.status !== 404) {
+                throw error;
+              }
+              console.log(`Label 'autorelease: pending' not present on PR #${prNumber}; continuing.`);
+            }
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              labels: ['autorelease: tagged'],
+            });
+            console.log(`Added 'autorelease: tagged' label to PR #${prNumber}.`);
