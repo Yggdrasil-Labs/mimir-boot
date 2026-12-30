@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write
   pull-requests: write
 
 jobs:
@@ -25,8 +26,8 @@ jobs:
           # 如需使用 PAT，可配置 token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
-          # 禁用自动添加标签（如 autorelease: snapshot），由后续步骤手动添加自定义标签
-          skip-labeling: true
+          # 保留默认状态标签（autorelease: pending），供 Release Please 识别并自动更新已有 Release PR 的标题与正文；
+          # 由于启用 skip-github-release: true，打标后的标签切换（autorelease: pending -> autorelease: tagged）由 create-tag.yml 完成
           # 禁用自动创建 GitHub Release/Tag，交由 create-tag 工作流处理
           # 这样可以使用 PAT (RELEASE_TOKEN) 创建 Tag，从而自动触发 Release 构建工作流
           skip-github-release: true

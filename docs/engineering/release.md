@@ -33,8 +33,8 @@ flowchart LR
 
 | 阶段 | 维护者 | 自动化与完成信号 |
 | --- | --- | --- |
-| Release PR | 审阅版本、CHANGELOG、依赖和文档，确认后合并（必须保留默认标题格式 `chore(main): release X.Y.Z`，供 `create-tag.yml` 自动识别版本） | `release-please.yml` 在 `main` 推送时创建或更新 PR |
-| 创建 Tag | 观察结果，处理权限或配置故障 | 自动路径识别标题符合 `chore(main): release X.Y.Z` 的合并提交并在其合并 SHA 上创建 Tag；若合并时改写标题跳过自动路径，可走手动 `workflow_dispatch` 传入 `version` 与完整 40 位合并 `target_sha` 恢复 |
+| Release PR | 审阅版本、CHANGELOG、依赖和文档，确认后合并（必须保留默认标题格式 `chore(main): release X.Y.Z`，供 `create-tag.yml` 自动识别版本） | `release-please.yml` 在 `main` 推送时创建或更新 PR，保留默认状态标签 `autorelease: pending` 以持续刷新 PR 标题、正文与变更文件，并附加 `🚀 release` 标签 |
+| 创建 Tag | 观察结果，处理权限或配置故障 | 自动路径识别标题符合 `chore(main): release X.Y.Z` 的合并提交并在其合并 SHA 上创建 Tag，随后将对应 Release PR 标签由 `autorelease: pending` 切换为 `autorelease: tagged` 以解除后续 Release PR 创建阻塞；若合并时改写标题跳过自动路径，可走手动 `workflow_dispatch` 传入 `version` 与完整 40 位合并 `target_sha` 恢复，并按 Release Please 分支、作者与合并状态（不校验标题）定位对应 PR 同步切换标签 |
 | 发布验收 | 观察 workflow 和报告，不以本地结果代替远程结果 | `release.yml` 在 Tag 上运行完整门禁、消费者验证并上传质量报告 |
 | 制品与收尾 | 核对公开坐标和 GitHub Release | 自动发布 GitHub Packages、Maven Central，验证 Central 公开制品后创建 Release |
 | 下一开发版本 | 关注是否产生回写提交 | `update-dev-version` 在收尾成功后把 `pom.xml` 推进到下一 patch `-SNAPSHOT` |
@@ -57,7 +57,9 @@ flowchart LR
 | 源码、POM、配置或测试错误 | 在 `develop` 修复并经 PR 合入 `main`，等待新的 Release Please PR、版本和 Tag；不要给旧 Tag 换提交 |
 | 某个远程副作用已成功，后续步骤失败 | 先保留成功证据，只补偿缺失动作；不要重复上传已有版本或重复创建已存在的 Release |
 | Central bundle 校验失败且该版本尚未发布 | 上传成功不代表发布成功；核对 Portal 错误和公开制品后，修复打包环境，再手动选择 `publish_maven_central` 补偿该 Tag。已成功的 GitHub Packages 不重复上传 |
-| `create-tag.yml` 尚未创建 Tag | 修复权限/配置后重跑；手动恢复时必须同时填写 `version` 和目标 40 位合并 SHA（`target_sha`），并通过 manifest 校验 |
+| `create-tag.yml` 尚未创建 Tag | 修复权限/配置后重跑；手动恢复时必须同时填写 `version` 和目标 40 位合并 SHA（`target_sha`），并通过 manifest 校验；完成打标后也会将对应 Release PR 状态标签切换为 `autorelease: tagged` |
+| Release PR 标题或正文停留在旧版本，只刷新了变更文件 | Release Please 只更新带 `autorelease: pending` 的已打开 PR。仓库缺少该标签时先创建（`gh pr edit --add-label` 不会自动建标），再为该 PR 补贴标签，下次 `main` 推送或手动运行 `release-please.yml` 时即刷新 |
+| Release PR 不再创建或更新，`release-please.yml` 日志提示 `untagged, merged release PRs outstanding` | 已合并的 Release PR 仍带 `autorelease: pending`（如换标步骤失败或未执行）。确认对应 Tag 已存在后，将该 PR 标签手动切换为 `autorelease: tagged`，或重跑 `create-tag.yml` |
 | `update-dev-version` 单独失败 | 已发布版本不需要重发；确认 GitHub Release 和公开制品已存在后，在 `release.yml` 手动输入同版本，仅选择 `update_dev_version` |
 
 手动运行 `release.yml` 时，`version` 必填；`publish_gpr`、`publish_maven_central`、`finalize_github_release`、`update_dev_version` 默认都是 `false`，且至少选择一项。每个开关只允许对应补偿动作产生副作用：发布仓库、Maven Central、GitHub Release 或推送下一开发版本。选择 `update_dev_version` 时，工作流会验证对应 GitHub Release 已存在。
